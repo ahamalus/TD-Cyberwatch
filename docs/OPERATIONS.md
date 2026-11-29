@@ -324,9 +324,27 @@ vulnerable version comes back.
 
 Sources, each failing on its own (status per source on the tab and at `GET /api/v1/admin/vuln-intel`):
 - **wordpress.org**: latest versions and closed plugins (public, no key).
-- **Wordfence Intelligence**: known vulnerabilities. Needs `CW_WORDFENCE_API_KEY`. Without it, or if the feed is
-  older than `CW_VULN_INTEL_MAX_AGE_HOURS` (72), components show *Information unavailable*, never "safe", and open
-  findings are not closed for lack of data.
+- **Wordfence Intelligence API v3**: known vulnerabilities, with descriptions, CVSS, CWE and remediation advice.
+  Key: Admin > Configuration > Integrations (or `CW_WORDFENCE_API_KEY`), sent only as `Authorization: Bearer`.
+  Endpoints: `https://www.wordfence.com/api/intelligence/v3/vulnerabilities/production` (default) and
+  `.../v3/vulnerabilities/scanner` (lighter, used automatically when the production feed exceeds
+  `CW_WORDFENCE_MAX_FEED_MB`, 400 MB; or force it with `CW_WORDFENCE_FEED=scanner`). Wordfence removed v1 and v2
+  (they answer HTTP 410 "the requested version of this API has now been removed"): a 410 means an old API address,
+  never a bad key. Without a key, or if the last successful sync is older than `CW_VULN_INTEL_MAX_AGE_HOURS` (72),
+  components show *Information unavailable*, never "safe", and open findings are not closed for lack of data.
+  - **Save and test** sends an authenticated request to the v3 feed and accepts the key only if Wordfence answers
+    HTTP 200 with at least one valid vulnerability record (it reads the first 2 MB); a rejected key never replaces
+    a working one. The full feed then syncs in the background.
+  - **The card** shows connection status, API version and feed, key status, last successful test, last sync, number
+    of records imported and the last API error, with **Retest connection**, **Sync now** and **Update API
+    configuration**.
+  - **Errors**: 400 invalid request, 401 key missing/invalid, 403 access denied, 404 wrong address, 410 retired API
+    version, 429 rate limited, 5xx Wordfence unavailable. 429 and 5xx are retried (3 attempts, honouring
+    Retry-After); a failed sync keeps the previous data. Logs record endpoint, status, Wordfence's message and time,
+    never the key.
+  - **Cache**: one central copy of the feed (`vulnerability_records`) for all websites; scans, pages and reports never
+    download it. It is replaced by the daily sync (04:23 UTC) or **Sync now**, and reused if younger than
+    `CW_WORDFENCE_CACHE_HOURS` (20) when something only needs current data.
 - **NVD**: CVSS and CISA *known exploited* flags for CVEs of open findings. `CW_NVD_API_KEY` is optional (raises the
   rate limit from 5 to 50 requests per 30 s).
 
@@ -339,7 +357,7 @@ python -m app.cli vuln-refresh      # refresh all sources now and re-classify ev
 python -m app.cli vuln-status       # state of each source
 ```
 
-After setting the Wordfence key for the first time, run `wordfence-check`; if it reports FAIL, the feed format
+After setting the Wordfence key for the first time, run `wordfence-check` (add `--feed scanner` to check that feed); if it reports FAIL, the feed format
 differs from what the adapter expects: send the output (it contains no key) to the developers.
 
 ### Fixing files (remediation)

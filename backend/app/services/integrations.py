@@ -89,9 +89,9 @@ SECRET_STR_SETTINGS = {"smtp_password", "whatsapp_access_token", "whatsapp_app_s
 
 
 class IntegrationError(Exception):
-    def __init__(self, message: str, code: str = "validation_failed"):
+    def __init__(self, message: str, code: str = "validation_failed", http_status: int | None = None):
         super().__init__(message)
-        self.message, self.code = message, code
+        self.message, self.code, self.http_status = message, code, http_status
 
 
 def _fields(name: str) -> list[Field]:
@@ -203,12 +203,18 @@ def test_values(name: str, v: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     s = get_settings()
     try:
         if name == "wordfence":
-            r = _http_get(s.wordfence_feed_url, headers={"Authorization": f"Bearer {v['api_key']}"})
-            if r.status_code in (401, 403):
-                raise IntegrationError("Wordfence rejected the key.")
-            if r.status_code != 200:
-                raise IntegrationError(f"Wordfence answered HTTP {r.status_code}.")
-            return "Wordfence accepted the key (feed readable).", {}
+            from app.vulnintel.providers import ProviderError, Wordfence
+
+            key = str(v.get("api_key") or "").strip()
+            if not key:
+                raise IntegrationError("Enter the Wordfence Intelligence API key.")
+            try:
+                p = Wordfence(key=key).probe()
+            except ProviderError as exc:
+                raise IntegrationError(exc.message, http_status=exc.http_status) from None
+            return (f"Connected: Wordfence Intelligence API {p['api_version']} accepted the key and returned valid "
+                    f"vulnerability data from the {p['feed']} feed (e.g. \"{p['sample']}\"). The full feed is now "
+                    "being synchronised in the background."), {}
         if name == "nvd":
             r = _http_get(s.nvd_api_base, headers={"apiKey": v["api_key"]}, params={"cveId": "CVE-2021-44228"})
             if r.status_code in (401, 403, 404):
@@ -268,6 +274,82 @@ def _row(db: Session, name: str) -> PlatformSetting | None:
     return db.get(PlatformSetting, f"{PREFIX}{name}")
 
 
+TEST_PREFIX = "integration_test:"  # results of connection tests (no secrets); separate from the encrypted values
+
+
+def _test_row(db: Session, name: str) -> PlatformSetting:
+    row = db.get(PlatformSetting, f"{TEST_PREFIX}{name}")
+    if row is None:
+        row = PlatformSetting(key=f"{TEST_PREFIX}{name}", value={}, description=f"{INTEGRATIONS[name]['label']} "
+                                                                                  "connection tests")
+        db.add(row)
+    return row
+
+
+def record_test(db: Session, name: str, ok: bool, message: str, http_status: int | None = None,
+                replacement: bool = False, user_id=None) -> None:
+    """Remember a connection test. ``replacement``: a new value that was rejected while saving; the configuration
+    in use is unchanged, so the connection status still comes from its own last test."""
+    row = _test_row(db, name)
+    entry = {"at": utcnow().isoformat(), "ok": ok, "message": message[:1000], "http_status": http_status}
+    value = dict(row.value or {})
+    if replacement:
+        value["last_rejected"] = entry
+    else:
+        value["last_test"] = entry
+        if ok:
+            value.pop("last_rejected", None)
+    row.value, row.updated_by, row.updated_at = value, user_id, utcnow()
+    db.flush()
+
+
+def effective_values(db: Session, name: str) -> dict[str, Any]:
+    """The values in use (saved here, else the server .env), for a retest. Internal use only."""
+    current = stored_values(_row(db, name), name)
+    out: dict[str, Any] = {}
+    for f in INTEGRATIONS[name]["fields"]:
+        v = current.get(f.name)
+        if v in (None, ""):
+            v = env_original(f.setting)
+            if isinstance(v, SecretStr):
+                v = v.get_secret_value()
+        if v not in (None, ""):
+            out[f.name] = v
+    return out
+
+
+def retest(db: Session, name: str, user_id=None) -> str:
+    """Test the configuration in use again, without changing it. Raises IntegrationError (already recorded)."""
+    if name not in INTEGRATIONS:
+        raise IntegrationError("Unknown integration.", "not_found")
+    values = effective_values(db, name)
+    missing = [f.label for f in INTEGRATIONS[name]["fields"] if f.required and f.name not in values]
+    if missing:
+        raise IntegrationError(f"Not configured: {', '.join(missing)} not set.", "not_configured")
+    try:
+        confirmed, _ = test_values(name, values)
+    except IntegrationError as exc:
+        record_test(db, name, False, exc.message, exc.http_status, user_id=user_id)
+        raise
+    record_test(db, name, True, confirmed, 200 if name == "wordfence" else None, user_id=user_id)
+    row = _row(db, name)
+    if row is not None:
+        row.value = {**row.value, "verified_at": utcnow().isoformat(), "verified": confirmed}
+    if name == "wordfence":
+        _queue_wordfence_sync()
+    return confirmed
+
+
+def _queue_wordfence_sync() -> None:
+    from app.vulnintel import service as vuln
+
+    try:
+        # A short delay: the key test has just used one request of the key's Wordfence allowance.
+        vuln.dispatch_wordfence_sync(0, countdown=60)
+    except Exception as exc:  # noqa: BLE001 - the daily sync catches up; the key itself is fine
+        log.warning("wordfence_sync_not_queued", error=type(exc).__name__)
+
+
 def save(db: Session, name: str, submitted: dict[str, Any], user_id) -> dict[str, Any]:
     """Merge with stored values (blank secret = keep), test with the provider, store encrypted, apply."""
     if name not in INTEGRATIONS:
@@ -317,6 +399,9 @@ def save(db: Session, name: str, submitted: dict[str, Any], user_id) -> dict[str
     row.value, row.updated_by, row.updated_at = doc, user_id, utcnow()
     db.flush()
     apply(db)
+    record_test(db, name, True, confirmed, 200 if name == "wordfence" else None, user_id=user_id)
+    if name == "wordfence":
+        _queue_wordfence_sync()
     if name == "telegram":
         from app.services import telegram
 
@@ -333,6 +418,10 @@ def remove(db: Session, name: str) -> None:
     row = _row(db, name)
     if row is not None:
         db.delete(row)
+        db.flush()
+    tests = db.get(PlatformSetting, f"{TEST_PREFIX}{name}")
+    if tests is not None:  # earlier tests were of the removed values
+        db.delete(tests)
         db.flush()
     apply(db)
 
@@ -365,13 +454,43 @@ def overview(db: Session) -> list[dict[str, Any]]:
         derived = {}
         if name == "telegram" and row:
             derived["bot"] = (stored.get("fields") or {}).get("bot_username")
+        if name == "wordfence":
+            derived["intel"] = _wordfence_intel(db)
         env_set = bool(env_required) and all(env_required)
+        source = "platform" if row else ("env" if env_set else "not_set")
+        tests = (db.get(PlatformSetting, f"{TEST_PREFIX}{name}") or PlatformSetting(value={})).value or {}
+        last = tests.get("last_test")
+        status = "not_set" if source == "not_set" else (
+            "untested" if not last else "connected" if last.get("ok") else "failed")
         out.append({"name": name, "label": spec["label"], "purpose": spec["purpose"],
-                    "source": "platform" if row else ("env" if env_set else "not_set"),
+                    "source": source, "status": status, "last_test": last,
+                    "last_rejected": tests.get("last_rejected"),
                     "verified": stored.get("verified"), "verified_at": stored.get("verified_at"),
                     "updated_by": (by.full_name or by.email) if by else None,
                     "updated_at": row.updated_at if row else None, "fields": fields, **derived})
     return out
+
+
+def _wordfence_intel(db: Session) -> dict[str, Any]:
+    """Sync status of the Wordfence feed for the card (no secrets)."""
+    from sqlalchemy import func
+
+    from app.models import IntelProviderStatus, VulnerabilityRecord
+    from app.vulnintel.providers import WF_API_VERSION, Wordfence
+
+    row = db.get(IntelProviderStatus, "wordfence")
+    wf = Wordfence(key="")
+    meta = dict(row.meta or {}) if row else {}
+    return {"api_version": WF_API_VERSION, "feed": meta.get("feed") or wf.feed, "endpoint": meta.get("endpoint")
+            or wf.url(), "state": row.state if row else "never_run", "detail": row.detail if row else None,
+            "records": db.execute(select(func.count()).select_from(VulnerabilityRecord).where(
+                VulnerabilityRecord.source == "wordfence")).scalar_one(),
+            "vulnerabilities": meta.get("vulnerabilities"),
+            "last_sync_at": row.last_success_at if row else None,
+            "last_attempt_at": row.last_attempt_at if row else None,
+            "last_failure_at": row.last_failure_at if row else None,
+            "last_error": row.last_error if row else None, "http_status": meta.get("http_status"),
+            "note": meta.get("note"), "next_retry_at": meta.get("next_retry_at")}
 
 
 def rotate(db: Session) -> int:

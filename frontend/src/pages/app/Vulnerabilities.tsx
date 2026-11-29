@@ -38,6 +38,7 @@ export interface Finding {
   confidence: "confirmed" | "potential";
   installed_version: string | null;
   patched_versions: string[];
+  fix_version?: string | null;
   references: string[];
   status: "open" | "remediated";
   remediation_note: string | null;
@@ -47,6 +48,10 @@ export interface Finding {
   kev_due: string | null;
   kev_action: string | null;
   nvd_description: string | null;
+  description?: string | null;
+  remediation?: string | null;
+  cwe?: string | null;
+  cvss_vector?: string | null;
 }
 
 interface Provider {
@@ -238,7 +243,7 @@ export function SoftwareVulnerabilitiesPanel({ websiteId }: { websiteId: string 
 }
 
 function FindingCard({ f, label }: { f: Finding; label: string }) {
-  const fix = f.patched_versions.length ? f.patched_versions[0] : null;
+  const fix = f.fix_version !== undefined ? f.fix_version : f.patched_versions.length ? f.patched_versions[0] : null;
   return (
     <Card withBorder padding="sm">
       <Group justify="space-between" align="flex-start" wrap="nowrap">
@@ -270,7 +275,9 @@ function FindingCard({ f, label }: { f: Finding; label: string }) {
         {fix ? `Fix: update to ${fix} or later.` : "No fixed version is published yet: remove or replace this software, or apply the vendor's mitigation."}
       </Text>
       {f.known_exploited && f.kev_action && <Text size="xs" c="dimmed">CISA required action: {f.kev_action}{f.kev_due ? ` (due ${f.kev_due})` : ""}</Text>}
-      {f.nvd_description && <Text size="xs" c="dimmed" mt={4} lineClamp={3}>{f.nvd_description}</Text>}
+      {f.remediation && <Text size="xs" mt={4}>Wordfence remediation: {f.remediation}</Text>}
+      {f.cwe && <Text size="xs" c="dimmed">Weakness: {f.cwe}</Text>}
+      {(f.description || f.nvd_description) && <Text size="xs" c="dimmed" mt={4} lineClamp={4}>{f.description || f.nvd_description}</Text>}
       {f.references.filter(safeLink).length > 0 && (
         <Group gap="sm" mt={4}>
           {f.references.filter(safeLink).slice(0, 3).map((r, i) => (

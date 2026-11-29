@@ -168,6 +168,18 @@ def vuln_intel_refresh() -> dict:
     return stats
 
 
+@celery_app.task(name="cw.wordfence_sync")
+def wordfence_sync(attempt: int = 0) -> dict:
+    """Download the Wordfence feed and re-evaluate all websites (after a key is saved; automatic retries after a
+    rate limit or outage). Runs on the checks queue."""
+    from app.vulnintel.service import sync_wordfence
+
+    with platform_session() as s:
+        result = sync_wordfence(s, attempt)
+        s.commit()
+    return {k: v for k, v in result.items() if k != "missing_fields"}
+
+
 @celery_app.task(name="cw.vuln_evaluate_website")
 def vuln_evaluate_website(website_id: str) -> dict:
     """Re-classify one website's components now (requested from its Software & vulnerabilities tab)."""

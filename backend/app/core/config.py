@@ -104,7 +104,13 @@ class Settings(BaseSettings):
     # Wordfence Intelligence (free API key) for known plugin/theme/core vulnerabilities. Without it CyberWatch
     # reports "vulnerability information unavailable", never "not vulnerable".
     wordfence_api_key: str = ""
-    wordfence_feed_url: str = "https://www.wordfence.com/api/intelligence/v2/vulnerabilities/scanner"
+    # Wordfence Intelligence API v3 (v1/v2 were removed and answer HTTP 410). The old CW_WORDFENCE_FEED_URL setting
+    # is no longer read. Feed: production (descriptions, CVSS, CWE, remediation) or scanner (detection data only).
+    wordfence_api_base: str = "https://www.wordfence.com/api/intelligence/v3"
+    wordfence_feed: str = "production"
+    # Reuse the cached feed if the last successful download is younger than this (the daily sync always downloads).
+    wordfence_cache_hours: int = 20
+    wordfence_retries: int = 3
     wordfence_max_feed_mb: int = 400
     # Cached vulnerability data older than this is treated as unavailable (the daily refresh keeps it fresh).
     vuln_intel_max_age_hours: int = 72

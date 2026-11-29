@@ -3,10 +3,9 @@
 
 * :class:`WordPressOrg`: latest WordPress release; latest version and status (open, closed, not hosted) of a
   plugin or theme on wordpress.org. Public, no key.
-* :class:`Wordfence`: the Wordfence Intelligence scanner feed (every known WordPress core/plugin/theme
-  vulnerability with affected version ranges). Needs a free API key. Its documentation could not be read from the
-  development sandbox, so parsing is defensive and ``python -m app.cli wordfence-check`` validates the live
-  response on the server.
+* :class:`Wordfence`: Wordfence Intelligence API v3 vulnerability feeds (production by default, scanner as the
+  lighter fallback): every known WordPress core/plugin/theme vulnerability with affected version ranges. Needs a
+  free API key. ``python -m app.cli wordfence-check`` validates the live response on the server.
 * :class:`Nvd`: NVD CVE API 2.0 for CVSS scores and CISA Known Exploited Vulnerabilities (KEV) data. Optional key.
 
 All responses are untrusted input: sizes are bounded, fields are type-checked and clipped, links are kept only
@@ -23,19 +22,22 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.core.config import get_settings
+from app.core.logging import get_logger
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9._-]{0,199}$")
 _CVE = re.compile(r"^CVE-\d{4}-\d{4,7}$")
 _TYPES = ("core", "plugin", "theme")
+
+log = get_logger("vulnintel")
 
 # Tests replace this to avoid waiting between NVD requests.
 sleep = time.sleep
 
 
 class ProviderError(Exception):
-    def __init__(self, provider: str, message: str, state: str = "error"):
+    def __init__(self, provider: str, message: str, state: str = "error", http_status: int | None = None):
         super().__init__(message)
-        self.provider, self.message, self.state = provider, message, state
+        self.provider, self.message, self.state, self.http_status = provider, message, state, http_status
 
 
 @dataclass
@@ -43,6 +45,7 @@ class HttpResult:
     status: int
     body: bytes
     truncated: bool
+    headers: Any = None
 
 
 def _get(provider: str, url: str, params: dict | None = None, headers: dict | None = None,
@@ -54,7 +57,7 @@ def _get(provider: str, url: str, params: dict | None = None, headers: dict | No
                               max_body_bytes=max_bytes, headers={"Accept": "application/json", **(headers or {})})
     except Exception as exc:  # noqa: BLE001 - network problems become a provider error, never a crash
         raise ProviderError(provider, f"Could not connect ({type(exc).__name__}: {str(exc)[:200]}).")
-    return HttpResult(resp.status_code, resp.body, resp.truncated)
+    return HttpResult(resp.status_code, resp.body, resp.truncated, resp.headers)
 
 
 def _json(provider: str, body: bytes) -> Any:
@@ -130,6 +133,21 @@ class WordPressOrg:
 
 
 # ---------------------------------------------------------------- Wordfence
+#
+# Wordfence Intelligence API v3 (v1 and v2 were removed and answer HTTP 410). Two feeds, both a JSON object of
+# vulnerabilities keyed by their id, authenticated with ``Authorization: Bearer <key>`` (never in the URL):
+#
+# * production: everything, including description, CVE, CVSS (vector, score, rating), CWE, researchers, updated and
+#   per-software ``remediation``. Used by default: CyberWatch shows descriptions and remediation advice.
+# * scanner: the detection subset (id, title, software with affected/patched versions, informational, references,
+#   published, copyrights). Used when the production feed is larger than CW_WORDFENCE_MAX_FEED_MB.
+#
+# Field names follow Wordfence's own CLI (github.com/wordfence/wordfence-cli, wordfence/api/intelligence.py), which
+# validates the same feeds. Every record is still validated here before it is stored.
+
+WF_API_VERSION = "v3"
+WF_FEEDS = ("production", "scanner")
+_RETIRED = re.compile(r"/api/intelligence/v[12](/|$)")
 
 
 @dataclass
@@ -146,10 +164,15 @@ class VulnRecord:
     references: list[str]
     published_at: str | None
     updated_at: str | None
+    description: str | None = None
+    remediation: str | None = None
+    cwe: str | None = None
+    cvss_vector: str | None = None
 
 
 @dataclass
 class FeedStats:
+    feed: str = ""
     vulnerabilities: int = 0
     records: int = 0
     skipped_informational: int = 0
@@ -159,7 +182,7 @@ class FeedStats:
     missing: Counter = field(default_factory=Counter)  # field name -> vulnerabilities without it
 
     def as_dict(self) -> dict:
-        return {"vulnerabilities": self.vulnerabilities, "records": self.records,
+        return {"feed": self.feed, "vulnerabilities": self.vulnerabilities, "records": self.records,
                 "skipped_informational": self.skipped_informational, "skipped_invalid": self.skipped_invalid,
                 "unreadable_ranges": self.unreadable_ranges, "by_type": dict(self.by_type),
                 "missing_fields": dict(self.missing)}
@@ -188,14 +211,68 @@ def _cve(v: Any) -> str | None:
     return v if v and _CVE.match(v) else None
 
 
-def normalise_feed(doc: Any) -> tuple[list[VulnRecord], FeedStats]:
-    """Wordfence scanner feed -> one record per affected (type, slug). Accepts the documented shape (an object of
-    vulnerabilities keyed by id) and a plain list of vulnerabilities with an ``id`` field."""
-    stats = FeedStats()
+def _cwe(v: Any) -> str | None:
+    if not isinstance(v, dict):
+        return None
+    cid, name = v.get("id"), _text(v.get("name"), 150)
+    if isinstance(cid, int) and not isinstance(cid, bool):
+        return f"CWE-{cid}" + (f": {name}" if name else "")
+    return name
+
+
+_WS = re.compile(r"[ \t\n\r]*")
+_DECODER = json.JSONDecoder()
+
+
+def iter_feed(body: bytes | str, partial: bool = False):
+    """Yield ``(key, vulnerability)`` from a feed one entry at a time, without building the whole document in
+    memory (the production feed is large). ``partial``: the body was cut short on purpose (a key test): stop quietly
+    at the cut instead of failing. A top-level list of objects with an ``id`` is also accepted."""
+    text = body.decode("utf-8", "replace") if isinstance(body, bytes) else body
+    pos = _WS.match(text, 0).end()
+    if pos >= len(text) or text[pos] not in "{[":
+        raise ProviderError("wordfence", "The feed is not a JSON object.")
+    is_list, pos = text[pos] == "[", pos + 1
+    try:
+        while True:
+            pos = _WS.match(text, pos).end()
+            if pos < len(text) and text[pos] in "}]":
+                return
+            if is_list:
+                key = None
+            else:
+                key, pos = _DECODER.raw_decode(text, pos)
+                pos = _WS.match(text, pos).end()
+                if text[pos] != ":":
+                    raise ValueError("expected ':'")
+                pos = _WS.match(text, pos + 1).end()
+            value, pos = _DECODER.raw_decode(text, pos)
+            if is_list:
+                key = str(value.get("id")) if isinstance(value, dict) else ""
+            yield str(key), value
+            pos = _WS.match(text, pos).end()
+            if pos < len(text) and text[pos] == ",":
+                pos += 1
+            elif pos < len(text) and text[pos] in "}]":
+                return
+            else:
+                raise ValueError("expected ',' or the end of the feed")
+    except (ValueError, IndexError) as exc:
+        if partial:
+            return
+        raise ProviderError("wordfence", f"The feed is not valid JSON ({str(exc)[:120]}).")
+
+
+def normalise_feed(doc: Any, feed: str = "") -> tuple[list[VulnRecord], FeedStats]:
+    """Wordfence feed -> one validated record per affected (type, slug). ``doc``: the parsed feed (object keyed by id,
+    or a list) or the ``(key, value)`` pairs from :func:`iter_feed`."""
+    stats = FeedStats(feed=feed)
     if isinstance(doc, dict):
-        items = [(str(k), v) for k, v in doc.items()]
+        items = ((str(k), v) for k, v in doc.items())
     elif isinstance(doc, list):
-        items = [(str(v.get("id")), v) for v in doc if isinstance(v, dict)]
+        items = ((str(v.get("id")), v) for v in doc if isinstance(v, dict))
+    elif hasattr(doc, "__iter__") and not isinstance(doc, (str, bytes)):
+        items = doc
     else:
         raise ProviderError("wordfence", f"Unexpected feed format ({type(doc).__name__}).")
     out: list[VulnRecord] = []
@@ -204,7 +281,8 @@ def normalise_feed(doc: Any) -> tuple[list[VulnRecord], FeedStats]:
             stats.skipped_invalid += 1
             continue
         stats.vulnerabilities += 1
-        for f in ("title", "software", "cvss", "cve", "references", "published"):
+        for f in ("title", "software", "references", "published") + (
+                ("description", "cvss", "cve") if feed != "scanner" else ()):
             if not v.get(f):
                 stats.missing[f] += 1
         if v.get("informational") is True:
@@ -218,6 +296,11 @@ def normalise_feed(doc: Any) -> tuple[list[VulnRecord], FeedStats]:
             continue
         cvss = v.get("cvss") if isinstance(v.get("cvss"), dict) else {}
         score = cvss.get("score")
+        if isinstance(score, str):
+            try:
+                score = float(score)
+            except ValueError:
+                score = None
         score = float(score) if isinstance(score, (int, float)) and not isinstance(score, bool) and 0 <= score <= 10 \
             else None
         refs = [x[:500] for x in (v.get("references") or []) if isinstance(x, str) and x.startswith(("https://",
@@ -234,51 +317,167 @@ def normalise_feed(doc: Any) -> tuple[list[VulnRecord], FeedStats]:
             if ranges is None:
                 stats.unreadable_ranges += 1
             patched = [p for p in (_version(x) for x in (sw.get("patched_versions") or [])
-                                   if isinstance(sw.get("patched_versions"), list)) if p][:10]
+                                   if isinstance(sw.get("patched_versions"), list)) if p][:60]
             out.append(VulnRecord(ext, ctype, slug.lower(), title, _cve(v.get("cve")), score,
                                   _text(cvss.get("rating"), 16), ranges or [], patched, refs,
-                                  _text(v.get("published"), 40), _text(v.get("updated"), 40)))
+                                  _text(v.get("published"), 40), _text(v.get("updated"), 40),
+                                  _text(v.get("description"), 4000), _text(sw.get("remediation"), 2000),
+                                  _cwe(v.get("cwe")), _text(cvss.get("vector"), 200)))
             stats.records += 1
             stats.by_type[ctype] += 1
     return out, stats
 
 
+def wordfence_http_error(status: int, body: bytes = b"", url: str = "") -> str:
+    """A plain explanation of a Wordfence error answer (never mentions or contains the key)."""
+    detail = ""
+    try:
+        doc = json.loads(body[:20000]) if body else None
+        err = doc.get("errors")[0] if isinstance(doc, dict) and isinstance(doc.get("errors"), list) else None
+        detail = _text(err.get("detail") or err.get("title"), 200) or "" if isinstance(err, dict) else ""
+    except (ValueError, IndexError, TypeError, AttributeError):
+        detail = ""
+    if not detail and body and status == 410:
+        detail = _text(body[:300].decode("utf-8", "replace"), 200) or ""
+    said = f" Wordfence said: \"{detail}\"" if detail else ""
+    if status == 400:
+        msg = "Invalid request (HTTP 400): Wordfence did not accept the request."
+    elif status == 401:
+        msg = "Authentication failed (HTTP 401): the API key is missing or invalid."
+    elif status == 403:
+        msg = "Access denied (HTTP 403): the key is valid but not allowed to read this feed (check the key's plan)."
+    elif status == 404:
+        msg = "Not found (HTTP 404): the feed address does not exist; check the configured API address."
+    elif status == 410:
+        msg = ("Retired endpoint (HTTP 410): this Wordfence Intelligence API version has been removed. This is not a "
+               "key problem: the configured API address must use v3" + (f" (called {url})" if url else "") + ".")
+    elif status == 429:
+        msg = "Rate limit exceeded (HTTP 429): Wordfence asked us to slow down; the next attempt waits longer."
+    elif 500 <= status <= 599:
+        msg = f"Wordfence is unavailable (HTTP {status}); this is on Wordfence's side, retried automatically."
+    else:
+        msg = f"Unexpected answer from Wordfence (HTTP {status})."
+    return msg + said
+
+
+def _retry_after(headers: Any) -> float | None:
+    try:
+        v = float((headers or {}).get("retry-after", ""))
+        return v if v >= 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
 class Wordfence:
     name = "wordfence"
+    api_version = WF_API_VERSION
 
-    def __init__(self) -> None:
+    def __init__(self, key: str | None = None, feed: str | None = None) -> None:
         s = get_settings()
-        self.key, self.url, self.max_bytes = s.wordfence_api_key, s.wordfence_feed_url, s.wordfence_max_feed_mb << 20
+        self.key = s.wordfence_api_key if key is None else key
+        self.base = s.wordfence_api_base.rstrip("/")
+        self.feed = feed or (s.wordfence_feed if s.wordfence_feed in WF_FEEDS else "production")
+        self.max_bytes = s.wordfence_max_feed_mb << 20
+        self.retries = max(1, s.wordfence_retries)
+        self.note = ""  # set by fetch() when the scanner feed was used instead of the production feed
 
     @property
     def configured(self) -> bool:
-        return bool(self.key)
+        return bool(self.key and self.key.strip())
 
-    def fetch_raw(self) -> HttpResult:
-        if not self.key:
-            raise ProviderError(self.name, "Not configured: set CW_WORDFENCE_API_KEY (free key from wordfence.com).",
+    def url(self, feed: str | None = None) -> str:
+        return f"{self.base}/vulnerabilities/{feed or self.feed}"
+
+    def _check_base(self) -> None:
+        if _RETIRED.search(self.base + "/") or not self.base.endswith("/" + WF_API_VERSION):
+            raise ProviderError(self.name, f"The configured Wordfence API address {self.base} is not the "
+                                           f"{WF_API_VERSION} API (v1 and v2 were removed and answer HTTP 410). Set "
+                                           "CW_WORDFENCE_API_BASE to https://www.wordfence.com/api/intelligence/v3 "
+                                           "or remove it.", "error", 410)
+
+    def request(self, feed: str, max_bytes: int, timeout: float, retries: int = 1) -> HttpResult:
+        """One authenticated GET of a feed, retried with backoff on connection errors, HTTP 429 and 5xx. Logs the
+        endpoint, status and Wordfence's message, never the key or the Authorization header."""
+        if not self.configured:
+            raise ProviderError(self.name, "Not configured: enter the Wordfence Intelligence API key in Admin > "
+                                           "Configuration > Integrations (free key from wordfence.com).",
                                 "not_configured")
-        return _get(self.name, self.url, headers={"Authorization": f"Bearer {self.key}"}, max_bytes=self.max_bytes,
-                    timeout=180.0)
+        self._check_base()
+        url = self.url(feed)
+        delay = 5.0
+        for attempt in range(1, retries + 1):
+            try:
+                r = _get(self.name, url, headers={"Authorization": f"Bearer {self.key.strip()}"},
+                         max_bytes=max_bytes, timeout=timeout)
+            except ProviderError as exc:
+                log.warning("wordfence_request_failed", endpoint=url, attempt=attempt, error=exc.message)
+                if attempt == retries:
+                    raise
+                sleep(delay)
+                delay *= 3
+                continue
+            if r.status == 200:
+                log.info("wordfence_request", endpoint=url, status=200, bytes=len(r.body), truncated=r.truncated)
+                return r
+            message = wordfence_http_error(r.status, r.body, url)
+            log.warning("wordfence_request", endpoint=url, status=r.status, attempt=attempt, provider_message=message)
+            wait = _retry_after(r.headers)
+            # 5xx: retry here with backoff. 429: Wordfence limits each key for minutes to hours and usually sends no
+            # Retry-After, so waiting here would only hold a worker: retry here only for a short Retry-After; the
+            # sync job reschedules itself later otherwise (service.sync_wordfence).
+            if attempt < retries and (r.status >= 500 or (r.status == 429 and wait is not None and wait <= 60)):
+                sleep(min(wait if wait is not None else delay, 300.0))
+                delay *= 3
+                continue
+            raise ProviderError(self.name, message, "error", r.status)
+        raise ProviderError(self.name, "No answer from Wordfence.")  # pragma: no cover - loop always returns/raises
+
+    def fetch_raw(self, feed: str | None = None) -> HttpResult:
+        return self.request(feed or self.feed, self.max_bytes, 300.0, self.retries)
 
     def fetch(self) -> tuple[list[VulnRecord], FeedStats]:
-        r = self.fetch_raw()
-        if r.status in (401, 403):
-            raise ProviderError(self.name, f"The API key was rejected (HTTP {r.status}). Check CW_WORDFENCE_API_KEY.")
-        if r.status == 429:
-            raise ProviderError(self.name, "Rate limited by Wordfence (HTTP 429); the next refresh retries.")
-        if r.status != 200:
-            raise ProviderError(self.name, f"The feed answered HTTP {r.status}.")
+        """Download and validate the configured feed (production by default). If the production feed is larger than
+        the size limit, the lighter scanner feed is used instead and the stats say so."""
+        feed = self.feed
+        r = self.fetch_raw(feed)
+        note = ""
+        if r.truncated and feed == "production":
+            note = (f"production feed larger than {self.max_bytes >> 20} MB (CW_WORDFENCE_MAX_FEED_MB): used the "
+                    "scanner feed, without descriptions")
+            log.warning("wordfence_feed_fallback", reason=note)
+            feed = "scanner"
+            r = self.fetch_raw(feed)
         if r.truncated:
-            raise ProviderError(self.name, f"The feed is larger than {self.max_bytes >> 20} MB "
+            raise ProviderError(self.name, f"The {feed} feed is larger than {self.max_bytes >> 20} MB "
                                            "(CW_WORDFENCE_MAX_FEED_MB); it was not used.")
-        records, stats = normalise_feed(_json(self.name, r.body))
+        records, stats = normalise_feed(iter_feed(r.body), feed)
         if stats.vulnerabilities and not records:
             raise ProviderError(self.name, "The feed contained entries but none could be read; its format may have "
                                            "changed. Run `python -m app.cli wordfence-check`.")
         if not stats.vulnerabilities:
             raise ProviderError(self.name, "The feed was empty.")
+        self.note = note
         return records, stats
+
+    def probe(self) -> dict[str, Any]:
+        """Prove a key works: an authenticated request to the v3 feed whose answer must be HTTP 200 JSON containing
+        at least one valid vulnerability record. Reads only the first 2 MB (the full feed is downloaded by the
+        background sync). Raises ProviderError with the HTTP status when it fails."""
+        r = self.request(self.feed, 2 << 20, 60.0, retries=1)
+        pairs = []
+        for pair in iter_feed(r.body, partial=r.truncated):
+            pairs.append(pair)
+            if len(pairs) >= 25:
+                break
+        records, stats = normalise_feed(iter(pairs), self.feed)
+        if not records:
+            raise ProviderError(self.name, "Wordfence answered HTTP 200 but no valid vulnerability record could be "
+                                           "read from the feed; its format may have changed (run "
+                                           "`python -m app.cli wordfence-check`).", "error", 200)
+        sample = records[0]
+        return {"api_version": WF_API_VERSION, "feed": self.feed, "endpoint": self.url(), "checked": len(pairs),
+                "valid": len(records), "sample": f"{sample.title[:120]}"
+                + (f" ({sample.cve})" if sample.cve else "")}
 
 
 # ---------------------------------------------------------------- NVD

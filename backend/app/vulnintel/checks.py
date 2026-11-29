@@ -1,8 +1,7 @@
-"""Server-side validation of the Wordfence Intelligence feed (``python -m app.cli wordfence-check``).
+"""Server-side validation of the Wordfence Intelligence API v3 feed (``python -m app.cli wordfence-check``).
 
-The Wordfence documentation could not be read from the development sandbox, so the adapter is built defensively
-from the known feed shape. This check fetches the real feed with the configured key and reports, field by field,
-whether the response matches what the adapter expects. It prints field names and counts only, never the key and
+Fetches the real feed with the configured key and reports, field by field, whether the response matches what the
+adapter expects (field names follow Wordfence's own CLI). It prints field names and counts only, never the key and
 never more than one sample entry. Nothing is stored.
 """
 
@@ -13,10 +12,12 @@ import time
 from collections import Counter
 from typing import Any
 
-from app.vulnintel.providers import ProviderError, Wordfence, normalise_feed
+from app.vulnintel.providers import ProviderError, Wordfence, iter_feed, normalise_feed
+
+PRODUCTION_ONLY = ("description", "cwe", "cvss", "cve", "cve_link", "researchers", "updated")
 
 
-def check_wordfence() -> tuple[bool, list[str]]:
+def check_wordfence(feed: str | None = None) -> tuple[bool, list[str]]:
     lines: list[str] = []
     ok = True
 
@@ -26,55 +27,44 @@ def check_wordfence() -> tuple[bool, list[str]]:
             ok = False
         lines.append(f"{state:4}  {text}")
 
-    wf = Wordfence()
+    wf = Wordfence(feed=feed)
     if not wf.configured:
-        res("FAIL", "CW_WORDFENCE_API_KEY is not set (free key: wordfence.com > Wordfence Intelligence).")
+        res("FAIL", "No Wordfence API key: enter it in Admin > Configuration > Integrations "
+                    "(free key: wordfence.com > Wordfence Intelligence).")
         return False, lines
-    res("PASS", f"API key is set; feed URL {wf.url}")
+    res("PASS", f"API key is set; API {wf.api_version}, {wf.feed} feed {wf.url()}")
     started = time.monotonic()
     try:
-        r = wf.fetch_raw()
+        r = wf.request(wf.feed, wf.max_bytes, 300.0, retries=1)
     except ProviderError as exc:
         res("FAIL", exc.message)
         return False, lines
     secs = time.monotonic() - started
     size = f"{len(r.body) / 1_048_576:.1f} MB in {secs:.1f} s"
-    if r.status in (401, 403):
-        res("FAIL", f"HTTP {r.status}: the key was rejected ({size}).")
-        return False, lines
-    if r.status != 200:
-        res("FAIL", f"HTTP {r.status} ({size}): {r.body[:200].decode('utf-8', 'replace')!r}")
-        return False, lines
     if r.truncated:
-        res("FAIL", f"Feed exceeds CW_WORDFENCE_MAX_FEED_MB ({wf.max_bytes >> 20} MB); raise it.")
+        res("FAIL", f"Feed exceeds CW_WORDFENCE_MAX_FEED_MB ({wf.max_bytes >> 20} MB); raise it"
+                    + (" or use CW_WORDFENCE_FEED=scanner." if wf.feed == "production" else "."))
         return False, lines
     res("PASS", f"HTTP 200, {size}")
-    try:
-        doc = json.loads(r.body)
-    except ValueError as exc:
-        res("FAIL", f"Not valid JSON: {exc}")
-        return False, lines
-    if isinstance(doc, dict):
-        res("PASS", f"Top level is an object of {len(doc)} entries keyed by vulnerability id (expected shape)")
-        entries = list(doc.values())
-    elif isinstance(doc, list):
-        res("WARN", f"Top level is a list of {len(doc)} entries (handled, but not the documented shape)")
-        entries = doc
-    else:
-        res("FAIL", f"Top level is {type(doc).__name__}; expected an object")
-        return False, lines
-
-    entries = [e for e in entries if isinstance(e, dict)]
     keys: Counter = Counter()
     sw_keys: Counter = Counter()
     types: Counter = Counter()
-    for e in entries:
-        keys.update(e.keys())
-        for sw in e.get("software") or []:
-            if isinstance(sw, dict):
-                sw_keys.update(sw.keys())
-                types[str(sw.get("type"))] += 1
-    n = len(entries) or 1
+    n = 0
+    try:
+        for _, e in iter_feed(r.body):
+            if not isinstance(e, dict):
+                continue
+            n += 1
+            keys.update(e.keys())
+            for sw in e.get("software") or []:
+                if isinstance(sw, dict):
+                    sw_keys.update(sw.keys())
+                    types[str(sw.get("type"))] += 1
+    except ProviderError as exc:
+        res("FAIL", exc.message)
+        return False, lines
+    res("PASS" if n else "FAIL", f"Top level is an object of {n} vulnerabilities keyed by id")
+    n = n or 1
 
     def pct(c: int, total: int = n) -> str:
         return f"{100 * c / (total or 1):.1f}%"
@@ -88,15 +78,17 @@ def check_wordfence() -> tuple[bool, list[str]]:
     for field, need in (("id", 0.9), ("title", 0.99), ("software", 0.99)):
         share = keys.get(field, 0) / n
         res("PASS" if share >= need else "FAIL", f"'{field}' present in {pct(keys.get(field, 0))} of entries")
-    for field in ("cvss", "cve", "references", "published"):
+    for field in ("references", "published") + (PRODUCTION_ONLY if wf.feed == "production" else ()):
         res("PASS" if keys.get(field, 0) else "WARN", f"'{field}' present in {pct(keys.get(field, 0))} of entries")
-    for field in ("type", "slug", "affected_versions", "patched_versions"):
+    sw_fields = ("type", "slug", "affected_versions", "patched_versions") + (
+        ("remediation",) if wf.feed == "production" else ())
+    for field in sw_fields:
         share = sw_keys.get(field, 0) / (total_sw or 1)
-        res("PASS" if share >= 0.95 else ("WARN" if field == "patched_versions" else "FAIL"),
+        res("PASS" if share >= 0.95 else ("WARN" if field in ("patched_versions", "remediation") else "FAIL"),
             f"software '{field}' present in {pct(sw_keys.get(field, 0), total_sw)}")
 
     try:
-        records, stats = normalise_feed(doc)
+        records, stats = normalise_feed(iter_feed(r.body), wf.feed)
     except ProviderError as exc:
         res("FAIL", f"Adapter could not read the feed: {exc.message}")
         return False, lines
@@ -120,5 +112,5 @@ def check_wordfence() -> tuple[bool, list[str]]:
 
 def _sample(r: Any) -> dict:
     return {"id": r.external_id, "type": r.component_type, "slug": r.slug, "title": r.title[:120], "cve": r.cve,
-            "cvss": r.cvss_score, "rating": r.cvss_rating, "affected": r.affected[:3],
-            "patched": r.patched_versions[:3]}
+            "cvss": r.cvss_score, "rating": r.cvss_rating, "cwe": r.cwe, "affected": r.affected[:3],
+            "patched": r.patched_versions[:3], "remediation": (r.remediation or "")[:120] or None}

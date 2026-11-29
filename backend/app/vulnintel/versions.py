@@ -75,3 +75,16 @@ def in_range(version: str, r: dict[str, Any]) -> bool:
         if v > k or (v == k and not r.get("to_inclusive", True)):
             return False
     return True
+
+
+def fix_for(installed: str | None, patched: list[str] | None) -> str | None:
+    """The version to update to: the smallest patched version above the installed one. Advisories for WordPress core
+    list one patched version per maintained branch (4.7.39, ..., 6.4.14, ..., 7.1.4): a 6.4.1 site needs 6.4.14, not
+    the smallest listed. Without a readable installed version, the newest patched version."""
+    good = sorted((p for p in patched or [] if parse(p)), key=parse)
+    if not good:
+        return None
+    if installed and parse(installed):
+        above = [p for p in good if compare(p, installed) == 1]
+        return above[0] if above else None
+    return good[-1]

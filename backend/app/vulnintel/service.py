@@ -66,14 +66,20 @@ PROVIDER_LABELS = {"wordpress_org": "wordpress.org (latest versions)", "wordfenc
 # ---------------------------------------------------------------- provider status
 
 
-def _set_status(db: Session, provider: str, state: str, detail: str | None = None, records: int | None = None) -> None:
+def _set_status(db: Session, provider: str, state: str, detail: str | None = None, records: int | None = None,
+                meta: dict[str, Any] | None = None) -> None:
     now = utcnow()
     values: dict[str, Any] = {"state": state, "detail": (detail or None) and detail[:1000], "last_attempt_at": now}
     if state == "ok":
         values["last_success_at"] = now
+    elif state in ("error", "not_configured"):
+        values["last_failure_at"] = now
+        values["last_error"] = (detail or "")[:1000] or None
     if records is not None:
         values["records"] = records
-    stmt = pg_insert(IntelProviderStatus).values(provider=provider, **{"records": 0, **values})
+    if meta is not None:
+        values["meta"] = meta
+    stmt = pg_insert(IntelProviderStatus).values(provider=provider, **{"records": 0, "meta": {}, **values})
     db.execute(stmt.on_conflict_do_update(index_elements=["provider"], set_=values))
 
 
@@ -85,7 +91,9 @@ def provider_statuses(db: Session) -> list[dict[str, Any]]:
         out.append({"provider": p, "label": PROVIDER_LABELS[p], "state": r.state if r else "never_run",
                     "detail": r.detail if r else "Not refreshed yet.", "records": r.records if r else 0,
                     "last_attempt_at": r.last_attempt_at if r else None,
-                    "last_success_at": r.last_success_at if r else None})
+                    "last_success_at": r.last_success_at if r else None,
+                    "last_failure_at": r.last_failure_at if r else None,
+                    "last_error": r.last_error if r else None, "meta": dict(r.meta or {}) if r else {}})
     return out
 
 
@@ -109,14 +117,26 @@ def vulnerability_data(db: Session) -> tuple[bool, str | None]:
 # ---------------------------------------------------------------- refresh: Wordfence
 
 
-def refresh_wordfence(db: Session) -> dict[str, Any]:
+def refresh_wordfence(db: Session, force: bool = True) -> dict[str, Any]:
+    """Download the Wordfence v3 feed and replace the cached vulnerability records (all websites are matched against
+    this cache; nothing downloads the feed per website or per page view). ``force=False`` reuses the cache when the
+    last successful download is younger than CW_WORDFENCE_CACHE_HOURS. A failed download keeps the previous cache."""
+    s = get_settings()
+    row = db.get(IntelProviderStatus, "wordfence")
+    if (not force and row is not None and row.state == "ok" and row.records and row.last_success_at
+            and row.last_success_at >= utcnow() - timedelta(hours=s.wordfence_cache_hours)):
+        return {"state": "cached", "records": row.records}
     wf = Wordfence()
+    meta: dict[str, Any] = {"api_version": wf.api_version, "feed": wf.feed, "endpoint": wf.url()}
     try:
         records, stats = wf.fetch()
     except ProviderError as exc:
-        _set_status(db, "wordfence", exc.state, exc.message)
-        log.warning("wordfence_refresh_failed", state=exc.state, detail=exc.message)
-        return {"state": exc.state, "detail": exc.message}
+        prev = dict(row.meta or {}) if row is not None else {}
+        meta = {**prev, **meta, "http_status": exc.http_status}
+        _set_status(db, "wordfence", exc.state, exc.message, meta=meta)
+        log.warning("wordfence_refresh_failed", state=exc.state, endpoint=meta["endpoint"],
+                    http_status=exc.http_status, detail=exc.message)
+        return {"state": exc.state, "detail": exc.message, "http_status": exc.http_status}
     merged: dict[tuple[str, str, str], dict[str, Any]] = {}
     for r in records:
         key = (r.external_id, r.component_type, r.slug)
@@ -128,14 +148,21 @@ def refresh_wordfence(db: Session) -> dict[str, Any]:
                        "component_type": r.component_type, "slug": r.slug, "title": r.title, "cve": r.cve,
                        "cvss_score": r.cvss_score, "cvss_rating": r.cvss_rating, "affected": list(r.affected),
                        "patched_versions": r.patched_versions, "references": r.references,
-                       "published_at": r.published_at, "updated_at": r.updated_at}
+                       "published_at": r.published_at, "updated_at": r.updated_at, "description": r.description,
+                       "remediation": r.remediation, "cwe": r.cwe, "cvss_vector": r.cvss_vector}
     db.execute(delete(VulnerabilityRecord).where(VulnerabilityRecord.source == "wordfence"))
     rows = list(merged.values())
     for i in range(0, len(rows), 2000):
         db.execute(insert(VulnerabilityRecord), rows[i:i + 2000])
-    detail = (f"{stats.vulnerabilities} vulnerabilities ({', '.join(f'{n} {t}' for t, n in sorted(stats.by_type.items()))})"
-              + (f"; {stats.unreadable_ranges} with unreadable version ranges" if stats.unreadable_ranges else ""))
-    _set_status(db, "wordfence", "ok", detail, len(rows))
+    detail = (f"{stats.vulnerabilities} vulnerabilities from the {stats.feed} feed "
+              f"({', '.join(f'{n} {t}' for t, n in sorted(stats.by_type.items()))})"
+              + (f"; {stats.unreadable_ranges} with unreadable version ranges" if stats.unreadable_ranges else "")
+              + (f"; {wf.note}" if wf.note else ""))
+    meta.update({"feed": stats.feed, "endpoint": wf.url(stats.feed), "http_status": 200,
+                 "vulnerabilities": stats.vulnerabilities, "note": wf.note or None})
+    _set_status(db, "wordfence", "ok", detail, len(rows), meta=meta)
+    log.info("wordfence_refresh_ok", endpoint=meta["endpoint"], vulnerabilities=stats.vulnerabilities,
+             records=len(rows))
     return {"state": "ok", "records": len(rows), **stats.as_dict()}
 
 
@@ -389,15 +416,16 @@ def evaluate_website(db: Session, website: Website, fetch: bool = False) -> dict
 
 
 def _fix_version(open_f: list[VulnerabilityFinding]) -> str | None:
-    """Smallest version that is a fix for every confirmed finding (the highest of their first patched versions)."""
+    """Smallest version that fixes every confirmed finding: for each, the first patched version above the installed
+    one (advisories can list one patched version per branch), then the highest of those."""
     firsts = []
     for f in open_f:
         if f.confidence != "confirmed":
             continue
-        patched = [p for p in f.patched_versions or [] if versions.parse(p)]
-        if not patched:
+        fix = versions.fix_for(f.installed_version, f.patched_versions)
+        if not fix:
             return None
-        firsts.append(min(patched, key=versions.parse))
+        firsts.append(fix)
     return max(firsts, key=versions.parse) if firsts else None
 
 
@@ -427,10 +455,79 @@ def dispatch_evaluation(website_id: uuid.UUID) -> None:
     celery_app.send_task("cw.vuln_evaluate_website", args=[str(website_id)], queue="checks")
 
 
+_refresh_dispatcher = None  # tests replace this: fn(kind, attempt=0, countdown=0) runs the job synchronously
+
+# Wordfence limits feed downloads per key ("API key limit exceeded", HTTP 429, no Retry-After; observed 2026-11-29).
+# A sync that is rate limited or meets a Wordfence outage tries again later at these delays, then waits for the daily
+# sync. The previous cache stays in use meanwhile.
+SYNC_RETRY_DELAYS = (600, 1800, 3600, 7200, 14400)
+
+
+def set_refresh_dispatcher(fn) -> None:
+    global _refresh_dispatcher
+    _refresh_dispatcher = fn
+
+
 def dispatch_refresh() -> None:
+    """The full refresh (Wordfence, wordpress.org, re-evaluation, NVD) on the checks worker."""
+    if _refresh_dispatcher is not None:
+        _refresh_dispatcher("full")
+        return
     from app.workers.celery_app import celery_app
 
     celery_app.send_task("cw.vuln_intel_refresh", queue="checks")
+
+
+def dispatch_wordfence_sync(attempt: int = 0, countdown: int = 0) -> None:
+    """Download the Wordfence feed and re-evaluate every website, on the checks worker (after a key is saved, and
+    for automatic retries)."""
+    if _refresh_dispatcher is not None:
+        _refresh_dispatcher("wordfence", attempt=attempt, countdown=countdown)
+        return
+    from app.workers.celery_app import celery_app
+
+    celery_app.send_task("cw.wordfence_sync", args=[attempt], queue="checks", countdown=countdown)
+
+
+def _retryable(result: dict[str, Any]) -> bool:
+    st = result.get("http_status")
+    return result.get("state") == "error" and (st is None or st == 429 or st >= 500)
+
+
+def schedule_sync_retry(db: Session, attempt: int) -> str | None:
+    """After a rate-limited or failed sync: queue the next try and note when it will run (shown on the card)."""
+    row = db.get(IntelProviderStatus, "wordfence")
+    if attempt >= len(SYNC_RETRY_DELAYS):
+        if row is not None:
+            row.meta = {**(row.meta or {}), "next_retry_at": None}
+        return None
+    delay = SYNC_RETRY_DELAYS[attempt]
+    when = (utcnow() + timedelta(seconds=delay)).isoformat()
+    if row is not None:
+        row.meta = {**(row.meta or {}), "next_retry_at": when}
+    db.commit()
+    try:
+        dispatch_wordfence_sync(attempt + 1, delay)
+    except Exception as exc:  # noqa: BLE001 - the daily sync still runs
+        log.warning("wordfence_retry_not_queued", error=type(exc).__name__)
+        return None
+    log.info("wordfence_sync_retry_scheduled", attempt=attempt + 1, delay_seconds=delay)
+    return when
+
+
+def sync_wordfence(db: Session, attempt: int = 0) -> dict[str, Any]:
+    """One Wordfence sync: download, store, re-evaluate every website so new findings appear; reschedule itself if
+    Wordfence rate limits or fails (``attempt`` counts the retries so far)."""
+    result = refresh_wordfence(db)
+    db.commit()
+    if result["state"] == "ok":
+        row = db.get(IntelProviderStatus, "wordfence")
+        row.meta = {**(row.meta or {}), "next_retry_at": None}
+        result["evaluate"] = _evaluate_all(db)
+        db.commit()
+    elif result["state"] != "not_configured" and _retryable(result):
+        result["next_retry_at"] = schedule_sync_retry(db, attempt)
+    return result
 
 
 def ensure_fresh(db: Session) -> None:
@@ -439,7 +536,7 @@ def ensure_fresh(db: Session) -> None:
         return
     ok, _ = vulnerability_data(db)
     if not ok:
-        refresh_wordfence(db)
+        refresh_wordfence(db, force=False)
 
 
 # ---------------------------------------------------------------- daily refresh
@@ -464,6 +561,8 @@ def refresh_all(db: Session) -> dict[str, Any]:
         try:
             result[name] = step()
             db.commit()
+            if name == "wordfence" and _retryable(result[name]):
+                result[name]["next_retry_at"] = schedule_sync_retry(db, 0)
         except Exception as exc:  # noqa: BLE001 - one step's failure is recorded; the others still run
             db.rollback()
             log.error("vuln_refresh_step_failed", step=name, error=f"{type(exc).__name__}: {exc}")
@@ -499,22 +598,33 @@ def website_report(db: Session, website: Website) -> dict[str, Any]:
                                     VulnerabilityFinding.first_detected_at)).scalars().all()
     cves = {r.cve_id: r for r in db.execute(select(CveRecord).where(
         CveRecord.cve_id.in_({f.cve for f in findings if f.cve}))).scalars()} if findings else {}
+    intel: dict[tuple, VulnerabilityRecord] = {}
+    if findings:
+        for rec in db.execute(select(VulnerabilityRecord).where(
+                VulnerabilityRecord.external_id.in_({f.external_id for f in findings}))).scalars():
+            intel[(rec.source, rec.external_id, rec.component_type, rec.slug)] = rec
     by_comp: dict[tuple, list[dict]] = defaultdict(list)
     out_findings = []
     for f in findings:
         nvd = cves.get(f.cve) if f.cve else None
+        rec = intel.get((f.source, f.external_id, COMPONENT_TYPE.get(f.product, "plugin"),
+                         "wordpress" if f.product == vendor.CORE else f.slug))
         nvd_ok = nvd is not None and nvd.status == "ok"
         item = {"id": str(f.id), "product": f.product, "root": f.root, "slug": f.slug, "source": f.source,
                 "external_id": f.external_id, "title": f.title, "cve": f.cve,
                 "cvss_score": f.cvss_score if f.cvss_score is not None else (nvd.base_score if nvd_ok else None),
                 "severity": (f.severity or (nvd.severity if nvd_ok else None) or "").lower() or None,
                 "confidence": f.confidence, "installed_version": f.installed_version,
-                "patched_versions": f.patched_versions, "references": f.references, "status": f.status,
+                "patched_versions": f.patched_versions,
+                "fix_version": versions.fix_for(f.installed_version, f.patched_versions),
+                "references": f.references, "status": f.status,
                 "remediation_note": f.remediation_note, "first_detected_at": f.first_detected_at,
                 "last_seen_at": f.last_seen_at, "remediated_at": f.remediated_at,
                 "known_exploited": bool(nvd_ok and nvd.kev), "kev_due": nvd.kev_due if nvd_ok else None,
                 "kev_action": nvd.kev_action if nvd_ok else None,
-                "nvd_description": nvd.description if nvd_ok else None}
+                "nvd_description": nvd.description if nvd_ok else None,
+                "description": rec.description if rec else None, "remediation": rec.remediation if rec else None,
+                "cwe": rec.cwe if rec else None, "cvss_vector": rec.cvss_vector if rec else None}
         out_findings.append(item)
         by_comp[(f.product, f.root, f.slug)].append(item)
     components = []

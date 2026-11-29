@@ -655,18 +655,44 @@ def save_integration(name: str, body: IntegrationIn,
     try:
         result = integrations.save(pc.db, name, body.values, pc.principal.user.id)
     except integrations.IntegrationError as exc:
-        pc.db.rollback()
-        audit.record(pc.db, "admin.integration_rejected", actor=pc.actor(), target_type="integration", target_id=name,
-                     outcome="failure", details={"reason": exc.message})
-        pc.db.commit()
+        pc.db.rollback()  # nothing of the rejected values is kept; the configuration in use is unchanged
         if exc.code == "not_found":
             raise NotFound(exc.message) from exc
-        raise ValidationFailed(exc.message, code="integration_rejected") from exc
+        integrations.record_test(pc.db, name, False, exc.message, exc.http_status, replacement=True,
+                                 user_id=pc.principal.user.id)
+        audit.record(pc.db, "admin.integration_rejected", actor=pc.actor(), target_type="integration", target_id=name,
+                     outcome="failure", details={"reason": exc.message, "http_status": exc.http_status})
+        pc.db.commit()
+        raise ValidationFailed(exc.message, code="integration_rejected",
+                               details={"http_status": exc.http_status}) from exc
     audit.record(pc.db, "admin.integration_updated", actor=pc.actor(), target_type="integration", target_id=name,
                  details={"fields": result["fields_changed"], "confirmed": result["confirmed"]})
     pc.db.commit()
     return {"confirmed": result["confirmed"],
             "item": next(i for i in integrations.overview(pc.db) if i["name"] == name)}
+
+
+@admin.post("/integrations/{name}/test")
+def retest_integration(name: str, pc: PlatformContext = Depends(require_platform(P.PLATFORM_CONFIG_MANAGE))) -> dict:
+    """Test the configuration in use again (saved here or from .env), without changing it."""
+    from app.core.ratelimit import get_limiter
+    from app.services import integrations
+
+    get_limiter().hit(f"integration-save:{pc.principal.user.id}", 20, 3600)
+    try:
+        confirmed = integrations.retest(pc.db, name, pc.principal.user.id)
+    except integrations.IntegrationError as exc:
+        if exc.code == "not_found":
+            raise NotFound(exc.message) from exc
+        audit.record(pc.db, "admin.integration_test_failed", actor=pc.actor(), target_type="integration",
+                     target_id=name, outcome="failure", details={"reason": exc.message, "http_status": exc.http_status})
+        pc.db.commit()
+        raise ValidationFailed(exc.message, code="integration_test_failed",
+                               details={"http_status": exc.http_status}) from exc
+    audit.record(pc.db, "admin.integration_tested", actor=pc.actor(), target_type="integration", target_id=name,
+                 details={"confirmed": confirmed})
+    pc.db.commit()
+    return {"confirmed": confirmed, "item": next(i for i in integrations.overview(pc.db) if i["name"] == name)}
 
 
 @admin.delete("/integrations/{name}")

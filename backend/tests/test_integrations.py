@@ -18,6 +18,7 @@ from app.db.session import platform_session
 from app.models import AuditEvent, PlatformSetting
 from app.services import integrations
 from tests.test_security import _staff
+from tests.test_vulnintel import HELLO_VULN, OLD_CORE_VULN, wordfence_response
 
 GOOD_WF = "wf-good-key-0123456789abcd"
 
@@ -26,7 +27,7 @@ GOOD_WF = "wf-good-key-0123456789abcd"
 def _clean_overrides():
     yield
     with platform_session() as db:
-        for row in db.execute(select(PlatformSetting).where(PlatformSetting.key.like("integration:%"))).scalars():
+        for row in db.execute(select(PlatformSetting).where(PlatformSetting.key.like("integration%:%"))).scalars():
             db.delete(row)
         db.flush()
         integrations.apply(db)  # restore the .env values in this process
@@ -51,8 +52,7 @@ def providers(monkeypatch):
     def handler(request: httpx.Request) -> httpx.Response:
         host = request.headers["host"]
         if host == "www.wordfence.com":
-            ok = request.headers.get("authorization") == f"Bearer {GOOD_WF}"
-            return httpx.Response(200 if ok else 401, json={} if ok else {"error": "unauthorized"})
+            return wordfence_response(request, {v["id"]: v for v in (HELLO_VULN, OLD_CORE_VULN)}, key=GOOD_WF)
         return httpx.Response(404)
 
     monkeypatch.setattr(socket, "getaddrinfo", resolve)
@@ -64,7 +64,7 @@ def providers(monkeypatch):
 def test_wordfence_key_tested_encrypted_hidden_and_applied(admin, providers, monkeypatch):
     monkeypatch.setattr(get_settings(), "wordfence_api_key", "env-key")
     r = admin.put("/api/v1/admin/integrations/wordfence", json={"values": {"api_key": "wrong-key-000000"}})
-    assert r.status_code == 422 and "rejected" in r.json()["error"]["message"]
+    assert r.status_code == 422 and "Authentication failed (HTTP 401)" in r.json()["error"]["message"]
     with platform_session() as db:
         assert db.get(PlatformSetting, "integration:wordfence") is None, "a rejected key is never stored"
     assert get_settings().wordfence_api_key == "env-key"

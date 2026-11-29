@@ -50,5 +50,6 @@ it over real WordPress core and popular plugins (clone from GitHub; wordpress.or
 sandbox) and keep genuine code below High. Verified facts: NVD CVE API 2.0
 (`https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=...`; fields `cve.metrics.cvssMetricV31[].cvssData.baseScore/
 baseSeverity`, `cve.descriptions[]`, CISA KEV `cve.cisaExploitAdd/cisaActionDue/cisaRequiredAction/
-cisaVulnerabilityName`). Wordfence docs could not be read from the sandbox (bot check): build its adapter
-defensively and provide a server-side check command that validates the real response.
+cisaVulnerabilityName`). Wordfence Intelligence is API v3 (`https://www.wordfence.com/api/intelligence/v3/vulnerabilities/{production,scanner}`,
+`Authorization: Bearer <key>`; v1/v2 answer HTTP 410, verified live 2026-11-29). Its docs are behind a bot check;
+the feed shape is taken from Wordfence's own CLI (github.com/wordfence/wordfence-cli, `wordfence/api/intelligence.py`).

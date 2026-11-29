@@ -53,6 +53,60 @@ INFO_ONLY = {"id": "wf-info", "title": "Informational", "informational": True,
              "software": [{"type": "plugin", "slug": "hello-dolly", "affected_versions": {}}]}
 
 
+RETIRED_BODY = (b"The requested version of this API has now been removed. Consult the Wordfence Intelligence API "
+                b"documentation for further details: https://www.wordfence.com/help/wordfence-intelligence")
+V3_401 = {"errors": [{"status": 401, "title": "The server encountered an error processing your request.",
+                      "detail": "API key must be supplied using a Bearer token."}]}
+SCANNER_FIELDS = ("id", "title", "software", "informational", "references", "published", "copyrights")
+SCANNER_SW_FIELDS = ("type", "name", "slug", "affected_versions", "patched", "patched_versions")
+
+
+def v3_production(v: dict) -> dict:
+    """A test vulnerability in the v3 production feed shape (fields as validated by Wordfence's CLI)."""
+    if not isinstance(v.get("software"), list):
+        return v  # a deliberately malformed record is served unchanged
+    sw = [{"name": s["slug"].replace("-", " ").title(), "patched": bool(s.get("patched_versions")),
+           "remediation": (f"Update to version {s['patched_versions'][0]}, or a newer patched version"
+                           if s.get("patched_versions") else "No known patch available. Uninstall the software."),
+           **s} for s in v["software"]]
+    return {"description": f"Details of {v['title']}.", "cwe": {"id": 434, "name": "Unrestricted Upload of File with "
+            "Dangerous Type", "description": "..."} if v.get("cvss") else None, "cve": None, "cve_link": None,
+            "researchers": ["A. Researcher"], "updated": "2026-10-02T00:00:00Z", "references": [], "published": None,
+            "copyrights": {}, **v, "software": sw,
+            "cvss": ({"vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", **v["cvss"]} if v.get("cvss") else None)}
+
+
+def v3_scanner(v: dict) -> dict:
+    """The scanner feed keeps only the detection fields."""
+    p = v3_production(v)
+    if not isinstance(p.get("software"), list):
+        return p
+    return {k: (p[k] if k != "software" else [{f: s[f] for f in SCANNER_SW_FIELDS if f in s} for s in p[k]])
+            for k in SCANNER_FIELDS if k in p}
+
+
+def wordfence_response(request: httpx.Request, feed: dict, world=None, key: str = "wf-test-key") -> httpx.Response:
+    """Wordfence as observed live: v1/v2 answer 410 (HTML text), v3 needs the Bearer key."""
+    path = request.url.path
+    if world is not None:
+        world.wf_paths.append(path)
+    if path.startswith(("/api/intelligence/v1/", "/api/intelligence/v2/")):
+        return httpx.Response(410, content=RETIRED_BODY, headers={"content-type": "text/html; charset=utf-8"})
+    variant = path.removeprefix("/api/intelligence/v3/vulnerabilities/")
+    if variant not in ("production", "scanner"):
+        return httpx.Response(404, json={"errors": [{"status": 404, "detail": "Not found"}]})
+    if request.headers.get("authorization") != f"Bearer {key}":
+        return httpx.Response(401, json=V3_401)
+    if world is not None and world.wf_status:
+        status = world.wf_status.pop(0)
+        if status != 200:
+            detail = "API key limit exceeded, try again later." if status == 429 else "Service unavailable"
+            return httpx.Response(status, json={"errors": [{"status": status, "detail": detail}]},
+                                  headers={"retry-after": world.wf_retry_after} if world.wf_retry_after else {})
+    shape = v3_production if variant == "production" else v3_scanner
+    return httpx.Response(200, json={k: shape(v) for k, v in feed.items()})
+
+
 class FakeWorld(FakeWordPressOrg):
     """wordpress.org (checksums, versions), Wordfence and NVD, each switchable to fail on its own."""
 
@@ -63,15 +117,16 @@ class FakeWorld(FakeWordPressOrg):
         self.plugins = {"hello-dolly": "1.7.3", "mystery-forms": "3.2"}
         self.themes = {"twentytwentyfour": "1.3"}
         self.nvd_calls = 0
+        self.wf_paths: list[str] = []
+        self.wf_status: list[int] = []  # statuses to answer first (e.g. [429, 503]) before the feed
+        self.wf_retry_after: str | None = "1"  # Retry-After sent with those; None = none (as Wordfence does on 429)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         host, path = request.headers["host"], request.url.path
         if host in self.down or (host == "downloads.wordpress.org" and "api.wordpress.org" in self.down):
             return httpx.Response(503)
         if host == "www.wordfence.com":
-            if request.headers.get("authorization") != "Bearer wf-test-key":
-                return httpx.Response(401)
-            return httpx.Response(200, json=self.feed)
+            return wordfence_response(request, self.feed, self)
         if host == "services.nvd.nist.gov":
             self.nvd_calls += 1
             cve = request.url.params.get("cveId")
@@ -377,7 +432,7 @@ def test_wordfence_key_rejected_is_reported(world, monkeypatch):
     with platform_session() as db:
         r = service.refresh_wordfence(db)
         db.commit()
-        assert r["state"] == "error" and "rejected" in r["detail"]
+        assert r["state"] == "error" and "Authentication failed (HTTP 401)" in r["detail"] and r["http_status"] == 401
         assert db.get(IntelProviderStatus, "wordfence").last_success_at is None
 
 
@@ -444,4 +499,4 @@ def test_wordfence_check_fails_on_a_changed_format(world, monkeypatch):
     assert not ok and "RESULT FAIL" in "\n".join(lines)
     monkeypatch.setattr(get_settings(), "wordfence_api_key", "")
     ok, lines = checks.check_wordfence()
-    assert not ok and "not set" in lines[0]
+    assert not ok and "No Wordfence API key" in lines[0]

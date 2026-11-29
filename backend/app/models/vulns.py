@@ -19,7 +19,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -50,6 +50,10 @@ class IntelProviderStatus(Base):
     records: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_failure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(1000))
+    # api_version, feed, endpoint, http_status, vulnerabilities, note (no secrets)
+    meta: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False, server_default=text("'{}'::jsonb"))
 
 
 class ComponentRelease(UUIDPk, Base):
@@ -86,6 +90,10 @@ class VulnerabilityRecord(UUIDPk, Base):
     references: Mapped[list] = mapped_column(JSONB, default=list, nullable=False)
     published_at: Mapped[str | None] = mapped_column(String(40))
     updated_at: Mapped[str | None] = mapped_column(String(40))
+    description: Mapped[str | None] = mapped_column(Text)
+    remediation: Mapped[str | None] = mapped_column(Text)
+    cwe: Mapped[str | None] = mapped_column(String(200))
+    cvss_vector: Mapped[str | None] = mapped_column(String(200))
 
     __table_args__ = (
         UniqueConstraint("source", "external_id", "component_type", "slug", name="uq_vulnerability_record"),

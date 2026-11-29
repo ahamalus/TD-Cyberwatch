@@ -13,7 +13,7 @@
                                                 # security platform (warnings do not fail the check)
     python -m app.cli send-test-email ADDRESS   # send one email now and explain any SMTP failure
     python -m app.cli rules-selftest            # run the YARA rules over official WordPress releases now
-    python -m app.cli wordfence-check           # validate the live Wordfence Intelligence feed against the adapter
+    python -m app.cli wordfence-check [--feed scanner]  # validate the live Wordfence v3 feed against the adapter
     python -m app.cli vuln-refresh              # refresh vulnerability intelligence and re-classify every website
     python -m app.cli vuln-status               # status of the vulnerability intelligence sources
     python -m app.cli telegram-setup            # check the bot token and register the Telegram webhook
@@ -555,7 +555,8 @@ def main(argv: list[str]) -> None:
     elif cmd == "wordfence-check":
         from app.vulnintel.checks import check_wordfence
 
-        ok, lines = check_wordfence()
+        feed = args[args.index("--feed") + 1] if "--feed" in args and args.index("--feed") + 1 < len(args) else None
+        ok, lines = check_wordfence(feed)
         print("\n".join(lines))
         sys.exit(0 if ok else 1)
     elif cmd == "vuln-refresh":

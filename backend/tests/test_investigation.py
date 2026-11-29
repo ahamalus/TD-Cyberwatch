@@ -34,10 +34,12 @@ class FakeWorld(FakeWordPressWithFiles):
         if host == "api.wordpress.org" and path == "/plugins/info/1.2/":
             return httpx.Response(200, json={"version": "1.7.3"})
         if host == "www.wordfence.com":
-            assert request.headers["authorization"] == "Bearer wf-test-key"
-            return httpx.Response(200, json={"vuln-1": {
-                "title": "Hello Dolly <= 1.7.2 - Unauthenticated Arbitrary File Upload", "cve": "CVE-2026-0001",
-                "cvss": {"score": 9.8, "rating": "Critical"}, "references": ["https://example.org/advisory"],
+            from tests.test_vulnintel import wordfence_response
+
+            return wordfence_response(request, {"vuln-1": {
+                "id": "vuln-1", "title": "Hello Dolly <= 1.7.2 - Unauthenticated Arbitrary File Upload",
+                "cve": "CVE-2026-0001", "cvss": {"score": 9.8, "rating": "Critical"},
+                "references": ["https://example.org/advisory"],
                 "software": [{"type": "plugin", "slug": "hello-dolly", "patched_versions": ["1.7.3"],
                               "affected_versions": {"* - 1.7.2": {"from_version": "*", "from_inclusive": True,
                                                                    "to_version": "1.7.2", "to_inclusive": True}}}]}})

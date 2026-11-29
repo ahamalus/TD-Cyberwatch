@@ -99,7 +99,12 @@ def pinned_request(
             try:
                 if response.is_redirect and redirects < max_redirects:
                     location = response.headers.get("location", "")
-                    current = urljoin(current, location)
+                    nxt = urljoin(current, location)
+                    if normalise_hostname(urlsplit(nxt).hostname or "") != hostname and headers:
+                        # Never carry credentials to another host.
+                        headers = {k: v for k, v in headers.items()
+                                   if k.lower() not in ("authorization", "apikey", "x-api-key", "cookie")}
+                    current = nxt
                     redirects += 1
                     continue
                 body, truncated = _read_limited(response, max_body_bytes)

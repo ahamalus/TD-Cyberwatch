@@ -711,7 +711,9 @@ export function AuditAdminPage() {
 // ---------------------------------------------------------------- configuration
 
 type IntegrationField = { name: string; label: string; secret: boolean; required: boolean; kind: "text" | "int" | "bool"; set_here: boolean; hint?: string | null; set_in_env?: boolean; value?: string | number | boolean | null };
-type Integration = { name: string; label: string; purpose: string; source: "platform" | "env" | "not_set"; verified?: string | null; verified_at?: string | null; updated_by?: string | null; updated_at?: string | null; bot?: string | null; fields: IntegrationField[] };
+type IntegrationTest = { at: string; ok: boolean; message: string; http_status?: number | null };
+type WordfenceIntel = { api_version: string; feed: string; endpoint: string; state: string; detail?: string | null; records: number; vulnerabilities?: number | null; last_sync_at?: string | null; last_attempt_at?: string | null; last_failure_at?: string | null; last_error?: string | null; http_status?: number | null; note?: string | null; next_retry_at?: string | null };
+type Integration = { name: string; label: string; purpose: string; source: "platform" | "env" | "not_set"; status?: "connected" | "failed" | "untested" | "not_set"; last_test?: IntegrationTest | null; last_rejected?: IntegrationTest | null; verified?: string | null; verified_at?: string | null; updated_by?: string | null; updated_at?: string | null; bot?: string | null; intel?: WordfenceIntel; fields: IntegrationField[] };
 
 const SOURCE_BADGE: Record<Integration["source"], [string, string]> = {
   platform: ["Configured here", "secure"],
@@ -719,26 +721,87 @@ const SOURCE_BADGE: Record<Integration["source"], [string, string]> = {
   not_set: ["Not set", "amber"],
 };
 
+const STATUS_BADGE: Record<NonNullable<Integration["status"]>, [string, string]> = {
+  connected: ["Connected", "secure"],
+  failed: ["Test failed", "threat"],
+  untested: ["Not tested yet", "amber"],
+  not_set: ["Not set", "amber"],
+};
+
+function keyStatus(item: Integration): string {
+  const secret = item.fields.find((f) => f.secret && f.required);
+  if (!secret) return SOURCE_BADGE[item.source][0];
+  if (secret.hint) return `Saved here, encrypted (${secret.hint})`;
+  if (secret.set_in_env) return "From server .env";
+  return "Not set";
+}
+
+/** Sync and diagnostics for Wordfence Intelligence: what was imported, when, and the last error if any. */
+function WordfenceDiagnostics({ item }: { item: Integration }) {
+  const i = item.intel;
+  if (!i) return null;
+  const failedSince = i.last_failure_at && (!i.last_sync_at || i.last_failure_at > i.last_sync_at);
+  const rows: [string, React.ReactNode][] = [
+    ["API version", `Wordfence Intelligence ${i.api_version} (${i.feed} feed)`],
+    ["API key", keyStatus(item)],
+    ["Key validation", item.last_test ? `${item.last_test.ok ? "Accepted" : "Failed"} ${fmtRelative(item.last_test.at)}${item.last_test.http_status ? ` (HTTP ${item.last_test.http_status})` : ""}` : "Not tested yet"],
+    ["Last successful test", item.last_test?.ok ? fmtDateTime(item.last_test.at) : item.verified_at ? fmtDateTime(item.verified_at) : "Never"],
+    ["Last vulnerability sync", i.last_sync_at ? fmtDateTime(i.last_sync_at) : "Never"],
+    ["Vulnerability records", i.records ? `${i.records.toLocaleString()}${i.vulnerabilities ? ` (from ${i.vulnerabilities.toLocaleString()} vulnerabilities)` : ""}` : "None imported yet"],
+    ["Last API error", i.last_error ? `${i.last_failure_at ? fmtDateTime(i.last_failure_at) + ": " : ""}${i.last_error}` : "None"],
+  ];
+  return (
+    <Stack gap={4} mb="xs">
+      <KeyValue items={rows} />
+      {failedSince && <Alert color="threat" title="The last synchronisation failed">{i.last_error}{i.last_sync_at ? " The vulnerability data from the last successful sync is still used." : ""}</Alert>}
+      {i.next_retry_at && <Text size="xs">Next automatic sync attempt: {fmtDateTime(i.next_retry_at)} (Wordfence limits how often each key can download the feed).</Text>}
+      {i.note && <Text size="xs" c="dimmed">{i.note}</Text>}
+    </Stack>
+  );
+}
+
 /** One integration: keys are tested with the provider before they are saved, stored encrypted and never shown back. */
 export function IntegrationCard({ item, onChanged }: { item: Integration; onChanged: () => void }) {
   const initial = () => Object.fromEntries(item.fields.map((f) => [f.name, f.secret ? "" : f.value ?? (f.kind === "bool" ? false : "")]));
   const [values, setValues] = useState<Record<string, string | number | boolean>>(initial);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [editing, setEditing] = useState(item.source === "not_set");
   const save = useMutation({
     mutationFn: () => api.put<{ confirmed: string }>(`/admin/integrations/${item.name}`, { values }),
     onSuccess: (r) => { setResult({ ok: true, message: r.confirmed }); setValues((v) => ({ ...v, ...Object.fromEntries(item.fields.filter((f) => f.secret).map((f) => [f.name, ""])) })); onChanged(); },
+    onError: (e) => { setResult({ ok: false, message: errorMessage(e) }); onChanged(); },
+  });
+  const retest = useMutation({
+    mutationFn: () => api.post<{ confirmed: string }>(`/admin/integrations/${item.name}/test`),
+    onSuccess: (r) => { setResult({ ok: true, message: r.confirmed }); onChanged(); },
+    onError: (e) => { setResult({ ok: false, message: errorMessage(e) }); onChanged(); },
+  });
+  const sync = useMutation({
+    mutationFn: () => api.post<{ message: string }>("/admin/vuln-intel/refresh"),
+    onSuccess: (r) => { setResult({ ok: true, message: `${r.message} The counts below update when it finishes.` }); onChanged(); },
     onError: (e) => setResult({ ok: false, message: errorMessage(e) }),
   });
   const remove = useMutation({ mutationFn: () => api.del(`/admin/integrations/${item.name}`), onSuccess: () => { setResult(null); onChanged(); }, onError });
   const [label, color] = SOURCE_BADGE[item.source];
+  const status = item.status ?? (item.source === "not_set" ? "not_set" : "untested");
+  const [statusLabel, statusColor] = STATUS_BADGE[status];
   return (
     <Card p="sm" shadow="none" withBorder>
-      <Group justify="space-between" mb={4}>
+      <Group justify="space-between" mb={4} wrap="nowrap">
         <Text fw={600}>{item.label}</Text>
-        <Badge color={color} variant="light">{label}</Badge>
+        <Group gap={4}>
+          <Badge color={statusColor} variant="light">{statusLabel}</Badge>
+          {item.source !== "not_set" && <Badge color={color} variant="outline">{label}</Badge>}
+        </Group>
       </Group>
       <Text size="xs" c="dimmed" mb="xs">{item.purpose}</Text>
-      {item.source === "platform" && (
+      {item.name === "wordfence" ? <WordfenceDiagnostics item={item} /> : item.last_test ? (
+        <Text size="xs" mb="xs">
+          {item.last_test.ok ? "Last test passed" : "Last test failed"} {fmtRelative(item.last_test.at)}: {item.last_test.message}
+          {item.updated_by ? ` · saved by ${item.updated_by}` : ""}
+          {item.bot ? ` · bot @${item.bot}` : ""}
+        </Text>
+      ) : item.source === "platform" && (
         <Text size="xs" mb="xs">
           {item.verified ? `${item.verified}. ` : ""}
           {item.verified_at ? `Tested ${fmtRelative(item.verified_at)}` : ""}
@@ -746,27 +809,42 @@ export function IntegrationCard({ item, onChanged }: { item: Integration; onChan
           {item.bot ? ` · bot @${item.bot}` : ""}
         </Text>
       )}
-      <form onSubmit={(e) => { e.preventDefault(); setResult(null); save.mutate(); }}>
-        <Stack gap="xs">
-          {item.fields.map((f) => {
-            const id = `${item.name}-${f.name}`;
-            if (f.kind === "bool") return <Switch key={f.name} id={id} label={f.label} checked={!!values[f.name]} onChange={(e) => setValues({ ...values, [f.name]: e.currentTarget.checked })} />;
-            if (f.secret) {
-              const kept = f.hint ? `Saved (${f.hint}); leave empty to keep` : f.set_in_env ? "Set in server .env; enter a value to override" : "Not set";
-              return <PasswordInput key={f.name} id={id} label={f.label} withAsterisk={f.required && !f.hint && !f.set_in_env} placeholder={kept} autoComplete="new-password" value={String(values[f.name] ?? "")} onChange={(e) => setValues({ ...values, [f.name]: e.currentTarget.value })} />;
-            }
-            if (f.kind === "int") return <NumberInput key={f.name} id={id} label={f.label} value={values[f.name] === "" ? "" : Number(values[f.name])} onChange={(v) => setValues({ ...values, [f.name]: v })} />;
-            return <TextInput key={f.name} id={id} label={f.label} withAsterisk={f.required} value={String(values[f.name] ?? "")} onChange={(e) => setValues({ ...values, [f.name]: e.currentTarget.value })} />;
-          })}
-          {result && <Alert color={result.ok ? "secure" : "threat"}>{result.message}</Alert>}
-          <Group gap="xs">
-            <Button type="submit" size="xs" loading={save.isPending}>Save and test</Button>
-            {item.source === "platform" && (
-              <ConfirmButton size="xs" variant="subtle" color="threat" title={`Remove the ${item.label} settings saved here?`} message="CyberWatch goes back to the value in the server .env file (if any). This is recorded in the audit trail." onConfirm={() => remove.mutateAsync()}>Remove (use .env)</ConfirmButton>
-            )}
-          </Group>
-        </Stack>
-      </form>
+      {status === "failed" && item.last_test && item.name !== "wordfence" && <Alert color="threat" mb="xs">{item.last_test.message}</Alert>}
+      {status === "failed" && item.last_test && item.name === "wordfence" && <Alert color="threat" mb="xs" title="Connection test failed">{item.last_test.message}</Alert>}
+      {item.last_rejected && (
+        <Alert color="amber" mb="xs" title="A new value was rejected">
+          {fmtRelative(item.last_rejected.at)}: {item.last_rejected.message}{item.source !== "not_set" ? " The configuration in use was kept." : ""}
+        </Alert>
+      )}
+      {result && <Alert color={result.ok ? "secure" : "threat"} mb="xs">{result.message}</Alert>}
+      <Group gap="xs" mb={editing ? "xs" : 0}>
+        {item.source !== "not_set" && <Button size="xs" variant="light" loading={retest.isPending} onClick={() => { setResult(null); retest.mutate(); }}>Retest connection</Button>}
+        {item.name === "wordfence" && item.source !== "not_set" && <Button size="xs" variant="light" loading={sync.isPending} onClick={() => { setResult(null); sync.mutate(); }}>Sync now</Button>}
+        {item.source !== "not_set" && !editing && <Button size="xs" variant="subtle" onClick={() => setEditing(true)}>Update API configuration</Button>}
+      </Group>
+      {editing && (
+        <form onSubmit={(e) => { e.preventDefault(); setResult(null); save.mutate(); }}>
+          <Stack gap="xs">
+            {item.fields.map((f) => {
+              const id = `${item.name}-${f.name}`;
+              if (f.kind === "bool") return <Switch key={f.name} id={id} label={f.label} checked={!!values[f.name]} onChange={(e) => setValues({ ...values, [f.name]: e.currentTarget.checked })} />;
+              if (f.secret) {
+                const kept = f.hint ? `Saved (${f.hint}); leave empty to keep` : f.set_in_env ? "Set in server .env; enter a value to override" : "Not set";
+                return <PasswordInput key={f.name} id={id} label={f.label} withAsterisk={f.required && !f.hint && !f.set_in_env} placeholder={kept} autoComplete="new-password" value={String(values[f.name] ?? "")} onChange={(e) => setValues({ ...values, [f.name]: e.currentTarget.value })} />;
+              }
+              if (f.kind === "int") return <NumberInput key={f.name} id={id} label={f.label} value={values[f.name] === "" ? "" : Number(values[f.name])} onChange={(v) => setValues({ ...values, [f.name]: v })} />;
+              return <TextInput key={f.name} id={id} label={f.label} withAsterisk={f.required} value={String(values[f.name] ?? "")} onChange={(e) => setValues({ ...values, [f.name]: e.currentTarget.value })} />;
+            })}
+            <Group gap="xs">
+              <Button type="submit" size="xs" loading={save.isPending}>Save and test</Button>
+              {item.source !== "not_set" && <Button size="xs" variant="subtle" color="gray" onClick={() => setEditing(false)}>Cancel</Button>}
+              {item.source === "platform" && (
+                <ConfirmButton size="xs" variant="subtle" color="threat" title={`Remove the ${item.label} settings saved here?`} message="CyberWatch goes back to the value in the server .env file (if any). This is recorded in the audit trail." onConfirm={() => remove.mutateAsync()}>Remove (use .env)</ConfirmButton>
+              )}
+            </Group>
+          </Stack>
+        </form>
+      )}
     </Card>
   );
 }

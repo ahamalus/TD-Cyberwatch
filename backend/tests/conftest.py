@@ -88,8 +88,12 @@ def _clean() -> Iterator[None]:
     DISPATCHED.clear()
     jobs.set_dispatcher(lambda job, countdown=0: DISPATCHED.append((job.id, countdown)))
     get_limiter().reset()
+    from app.vulnintel import service as vuln_service
+
+    vuln_service.set_refresh_dispatcher(lambda kind, attempt=0, countdown=0: DISPATCHED.append((f"vuln:{kind}", countdown)))
     yield
     jobs.set_dispatcher(None)
+    vuln_service.set_refresh_dispatcher(None)
     owner = create_engine(OWNER_URL)  # TRUNCATE is an owner privilege
     with owner.begin() as conn:
         tables = [r[0] for r in conn.execute(text(
