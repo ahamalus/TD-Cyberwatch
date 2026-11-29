@@ -275,6 +275,8 @@ class CPanelFileSource(FileSource):
         parent, name = posixpath.split(self.absolute(rel))
         expected = self._sizes.get(rel)
         raw = self._fetch(rel, parent, name, convert=True)
+        if expected is not None and len(raw) > expected and self.growing_files:
+            expected = None  # a live log grew after it was listed: the longer content is expected
         if expected is not None and len(raw) != expected:
             # Some servers ignore the charset request and return the text as is: try that reading.
             alt = self._fetch(rel, parent, name, convert=False)
@@ -325,6 +327,7 @@ class CPanelUAPIConnector(Connector):
         ok, notes = [], []
         for d in dirs:
             src = CPanelFileSource(d, self._client())
+            src.growing_files = True
             try:
                 good, note = probe(src, d)
             except ConnectorError as exc:

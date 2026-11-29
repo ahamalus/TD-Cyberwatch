@@ -210,6 +210,16 @@ export function InvestigationSection({ d, onReport }: { d: any; onReport: () => 
           <Stack gap="md">
             <Text size="xs" c="dimmed">Run {fmtRelative(inv.finished_at)} · {r.logs?.requests ?? 0} requests read{r.logs?.from ? `, ${t2(r.logs.from)} to ${t2(r.logs.to)}` : ""}</Text>
             {(r.notes ?? []).map((n: string) => <Alert key={n} color="gray" variant="light">{n}</Alert>)}
+            {(r.log_files ?? []).length > 0 && (
+              <Box>
+                <Text fw={700} size="sm" mb={2}>Log files</Text>
+                {r.log_files.map((f: any) => (
+                  <Text key={f.file} size="xs" className="cw-mono" c={f.error ? "var(--mantine-color-threat-text)" : undefined} style={{ wordBreak: "break-all" }}>
+                    {f.file}: {f.error ? `not read (${f.error})` : `${f.requests} requests`}
+                  </Text>
+                ))}
+              </Box>
+            )}
             <Box>
               <Group justify="space-between" mb={4}>
                 <Text fw={700} size="sm">Most likely explanations</Text>

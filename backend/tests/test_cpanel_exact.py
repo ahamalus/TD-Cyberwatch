@@ -91,3 +91,30 @@ def test_vendor_incident_resolves_when_the_file_is_genuine_again(alice, sftp_ser
     with platform_session() as db:
         inc = db.get(Incident, inc_id)
         assert inc.status == "resolved" and "identical to the official release" in inc.resolution_notes
+
+
+def test_a_live_log_that_grows_while_being_read_is_accepted_only_by_log_readers(cpanel_env):  # noqa: F811
+    from app.connectors.cpanel import CPanelUAPIConnector
+
+    files = {"access-logs/site.com": b'1.2.3.4 - - [26/Nov/2026:10:00:00 +0000] "GET / HTTP/1.1" 200 5 "-" "x"\n'}
+    grown = files["access-logs/site.com"] * 2  # the server appended a line after the listing
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/list_files"):
+            return httpx.Response(200, json={"status": 1, "data": [
+                {"file": "site.com", "type": "file", "size": str(len(files["access-logs/site.com"])), "mtime": "1760000000"}]})
+        return httpx.Response(200, json={"status": 1, "data": {"content": grown.decode("latin-1")}})
+
+    set_transport_factory(lambda: httpx.MockTransport(handler))
+    conn = CPanelUAPIConnector(ConnectionParams("cpanel_uapi", "server.acme-hosting.com", 2083, "acme", "/access-logs"),
+                               SecretMaterial("api_token", "T"))
+    import pytest
+
+    from app.connectors.base import ConnectorError
+
+    with conn.open_file_source("/access-logs") as src:
+        src.list_dir("")
+        with pytest.raises(ConnectorError):
+            b"".join(src.read_chunks("site.com"))  # file scans stay strict
+        src.growing_files = True
+        assert b"".join(src.read_chunks("site.com")) == grown

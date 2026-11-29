@@ -154,6 +154,8 @@ class FileSource(ABC):
     # How many files may be read concurrently through this source (1 = sequential; read_chunks must be
     # thread-safe when > 1).
     parallel_reads: int = 1
+    # Set by log readers: files may grow between listing and reading (live access logs).
+    growing_files: bool = False
 
     def __init__(self, root: str):
         self.root = normalise_root(root)

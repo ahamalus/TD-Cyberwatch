@@ -140,6 +140,7 @@ def _load_logs(db: Session, website: Website, since: datetime) -> tuple[list[log
     for directory in log_dirs(account):
         try:
             with connector.open_file_source(directory) as src:
+                src.growing_files = True  # live logs grow while being read
                 for e in sorted(src.list_dir(""), key=lambda x: x.name):
                     if e.entry_type != "file" or not site_log_file(e.name, website.hostname):
                         continue
@@ -165,7 +166,13 @@ def _load_logs(db: Session, website: Website, since: datetime) -> tuple[list[log
     entries = [e for e in entries if e.at is not None]
     entries.sort(key=lambda e: e.at)
     if not entries:
-        notes.append("No access-log entries could be read for this website (check log access on the hosting connection).")
+        problems = "; ".join(f"{f['file']}: {f['error']}" for f in files if f.get("error"))[:600]
+        found = [f["file"] for f in files if not f.get("error")]
+        notes.append("No access-log entries could be read for this website. "
+                     + (f"Problems: {problems}. " if problems else "")
+                     + ("" if found or problems else f"No log file for {website.hostname} was found in "
+                        f"{', '.join(log_dirs(account))}. ")
+                     + "Check Log access on the hosting connection (cPanel: Metrics > Raw Access > archive logs).")
     return entries, files, notes
 
 

@@ -134,6 +134,7 @@ def run_log_scan(db: Session, job: ScanJob, heartbeat: Callable[..., None] | Non
     for directory in log_dirs(account):
         try:
             with connector.open_file_source(directory) as src:
+                src.growing_files = True  # live logs grow while being read
                 for e in src.list_dir(""):
                     if e.entry_type != "file" or not site_log_file(e.name, website.hostname):
                         continue
