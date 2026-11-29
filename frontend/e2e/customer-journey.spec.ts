@@ -130,6 +130,11 @@ test("a simulated compromise opens an incident that can be closed as a false pos
   const axe = await new AxeBuilder({ page }).include("[role=tabpanel]").withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 
+  // Investigation Centre: the planted script's findings are linked into one lead, with the reason shown.
+  await page.goto(`${base(page)}/investigations`);
+  await expect(page.getByText("Why these are linked").first()).toBeVisible();
+  await expect(page.getByText(new RegExp(`same file .*wso-shell-${stamp}\\.php`)).first()).toBeVisible();
+
   await page.goto(`${base(page)}/incidents`);
   const incident = page.getByText(`wso-shell-${stamp}.php`).first();
   await expect(incident).toBeVisible();
@@ -149,7 +154,7 @@ test("every customer page renders without errors", async ({ page }) => {
   const errors = trackErrors(page);
   await signIn(page);
   const root = base(page);
-  for (const path of ["overview", "websites", "hosting", "files", "incidents", "notifications", "reports", "billing", "support", "settings"]) {
+  for (const path of ["overview", "websites", "hosting", "files", "incidents", "investigations", "notifications", "reports", "billing", "support", "settings"]) {
     await page.goto(`${root}/${path}`);
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
     await expect(page.getByText(/something went wrong|failed to load/i)).toHaveCount(0);

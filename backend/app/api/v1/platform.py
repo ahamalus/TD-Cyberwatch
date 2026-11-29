@@ -1505,6 +1505,22 @@ def _plan_for(db: Session, t, user_id: uuid.UUID, need_plan: bool = True):
     return plan
 
 
+@ops.get("/investigation-centre")
+def ops_investigation_centre(pc: PlatformContext = Depends(require_platform(P.OPS_INCIDENTS_READ))) -> dict:
+    """Indicators seen in two or more organisations (counts only, no organisation names) and open cases (metadata)."""
+    from app.models import InvestigationCase, Tenant
+    from app.services import investigation_centre
+
+    db = pc.db
+    cases = db.execute(select(InvestigationCase, Tenant.name).join(Tenant, Tenant.id == InvestigationCase.tenant_id)
+                       .where(InvestigationCase.status == "open", Tenant.is_demo.is_(False))
+                       .order_by(InvestigationCase.updated_at.desc()).limit(100)).all()
+    return {"indicators": investigation_centre.platform_indicators(db),
+            "cases": [{"id": str(c.id), "tenant_id": str(c.tenant_id), "tenant": tname, "reference": c.reference,
+                       "kind": (c.hypothesis or {}).get("kind"), "members": len(c.members), "updated_at": c.updated_at}
+                      for c, tname in cases]}
+
+
 @ops.get("/remediation")
 def remediation_centre(pc: PlatformContext = Depends(require_platform(P.OPS_SERVICE_DESK)),
                        status: str | None = Query(None, pattern="^(open|draft|in_progress|verifying|verified|needs_attention)$")) -> dict:

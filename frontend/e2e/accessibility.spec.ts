@@ -48,7 +48,7 @@ test("customer pages have no WCAG A/AA violations (light and dark)", async ({ pa
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const path of ["overview", "websites", "websites/new", "hosting", "hosting/new", "files", "incidents",
-      "notifications", "reports", "billing", "support", "settings"]) {
+      "notifications", "reports", "billing", "support", "settings", "investigations"]) {
       await page.goto(`${base}/${path}`);
       await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
       found.push(...(await scan(page, `${scheme} ${path}`)));

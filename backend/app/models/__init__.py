@@ -1,6 +1,7 @@
 """SQLAlchemy models. Importing this package registers every table on Base.metadata."""
 
 from app.models.billing import Payment, PaymentDispute, PaymentRefund, Plan, Subscription, WebhookEvent
+from app.models.cases import InvestigationCase
 from app.models.hosting import (
     CapabilityDiscovery,
     ConnectorCapability,
@@ -79,6 +80,7 @@ RLS_TABLES = [
     "security_attestations",
     "remediation_plans",
     "remediation_plan_steps",
+    "investigation_cases",
     "log_cursors",
     "file_changes",
     "availability_checks",
@@ -114,6 +116,7 @@ __all__ = [
     "FileSnapshotEntry",
     "MalwareVerdict",
     "Investigation",
+    "InvestigationCase",
     "LogCursor",
     "RemediationAction",
     "RemediationCredential",

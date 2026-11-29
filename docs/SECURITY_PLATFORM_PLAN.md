@@ -29,8 +29,8 @@ access path CyberWatch does not have yet; see "Dependencies").
 | 18 | Configuration / integrations | Exists | Pydantic settings, health checks | Provider status page for intel sources |
 
 Other brief items: **risk scoring**: per incident, plus (Phase 4) a website security score with daily history and
-separate cleaned/secured statuses; **investigations** are
-per service request, not a cross-finding Investigation Centre; **reports** exist (PDF/CSV) without security score,
+separate cleaned/secured statuses; **investigations**: per service request,
+plus (Phase 6) a cross-finding Investigation Centre with cases; **reports** exist (PDF/CSV) without security score,
 trends or remediation sections.
 
 ## 2. Bugs and weaknesses found during the audit (all fixed)
@@ -81,7 +81,7 @@ rather than passing it silently.
 | 3 | Malware detection: confidence tiers, obfuscation/entropy scoring, persistence checks (section 3), built-in code risk analysis (roadmap A) | Done (2026-11-29): `app/analysis` (code_risk, persistence, service), Threats & persistence tab; tests in `test_threats.py`. False-positive review against WordPress 6.7.1 core, Elementor, Query Monitor, WP-CLI, Action Scheduler, WordPress Importer and WP Super Cache (5,000+ PHP files): no genuine file above Medium except one core installer file (excluded once checksums verify it) |
 | 4 | Threat explanations (what/where/why/consequences/fix/can-we-fix/verify; admin and executive views) and website security score with history; cleaned vs secured statuses | Done (2026-11-29): `app/security` (explain, posture), incident Explanation (technical/executive), Security card on the website overview with score history, cleaned/secured checks and clean-up attestations; tests in `test_security_posture.py` |
 | 5 | Remediation engine: plans, Remediation Centre, verification outcomes, permission fixes, quarantine outside web root where possible, component updates (needs F) | Done (2026-11-30): `services/remediation_plans.py`, permission fixes and quarantine outside the web root in `services/remediation.py`, plan panel on service requests, Remediation Centre (ops), customer read-only plan; tests in `test_remediation_plans.py`. Component updates are plan steps marked blocked until the WordPress plugin connector (F) exists |
-| 6 | Investigation Centre across findings | Next |
-| 7 | Dashboard and website security profile | |
+| 6 | Investigation Centre across findings | Done (2026-11-30): `services/investigation_centre.py` (timeline, correlated leads with explained links and hypotheses, shared indicators, cases with notes/conclusion/log investigation), customer Investigations page, staff Investigation Centre (cross-organisation indicators as counts); tests in `test_investigation_centre.py` |
+| 7 | Dashboard and website security profile | Next |
 | 8 | Alerts with explanations, Telegram, reports with score and trends | |
 | 9-10 | Hardening, regression, deployment notes | Continuous: every change ships with tests |

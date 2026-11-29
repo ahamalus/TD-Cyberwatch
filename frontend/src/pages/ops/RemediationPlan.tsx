@@ -148,3 +148,48 @@ export function RemediationCentrePage() {
     </>
   );
 }
+
+interface PlatformIndicator { type: string; value: string; organisations: number; websites: number; first: string; last: string; level?: string }
+
+/** Investigation Centre (staff): indicators seen in several organisations (counts only) and open cases. */
+export function OpsInvestigationCentrePage() {
+  const q = useQuery({ queryKey: ["ops-investigation-centre"], queryFn: () => api.get<{ indicators: PlatformIndicator[]; cases: { id: string; tenant: string; reference: string; kind: string | null; members: number; updated_at: string }[] }>("/ops/investigation-centre") });
+  return (
+    <>
+      <PageHeader title="Investigation Centre" description="Attacker addresses and malicious files seen in two or more organisations (counts only, no organisation names), and every organisation's open investigation cases." />
+      <Stack>
+        <Section title="Indicators across organisations">
+          <DataTable<PlatformIndicator>
+            rows={q.data?.indicators}
+            loading={q.isLoading}
+            error={q.error}
+            rowKey={(i) => `${i.type}:${i.value}`}
+            empty={<EmptyState title="Nothing seen in more than one organisation" />}
+            columns={[
+              { key: "type", header: "Type", render: (i) => <Text size="sm">{i.type}</Text> },
+              { key: "value", header: "Value", render: (i) => <Text size="sm" className="cw-mono" style={{ wordBreak: "break-all" }}>{i.type === "file content" ? `${i.value.slice(0, 16)}…` : i.value}</Text> },
+              { key: "orgs", header: "Organisations", render: (i) => <Text size="sm">{i.organisations}</Text> },
+              { key: "sites", header: "Websites", render: (i) => <Text size="sm">{i.websites}</Text>, visibleFrom: "sm" },
+              { key: "last", header: "Last seen", render: (i) => <Text size="sm">{fmtRelative(i.last)}</Text>, visibleFrom: "md" },
+            ]}
+          />
+        </Section>
+        <Section title="Open cases">
+          <DataTable
+            rows={q.data?.cases}
+            loading={q.isLoading}
+            rowKey={(c) => c.id}
+            empty={<EmptyState title="No open cases" />}
+            columns={[
+              { key: "org", header: "Organisation", render: (c) => <Text size="sm">{c.tenant}</Text> },
+              { key: "ref", header: "Case", render: (c) => <Text size="sm">{c.reference}</Text> },
+              { key: "kind", header: "Likely explanation", render: (c) => <Text size="sm">{c.kind ? c.kind.replace(/_/g, " ") : "—"}</Text> },
+              { key: "n", header: "Findings", render: (c) => <Text size="sm">{c.members}</Text>, visibleFrom: "sm" },
+              { key: "upd", header: "Updated", render: (c) => <Text size="sm">{fmtRelative(c.updated_at)}</Text>, visibleFrom: "md" },
+            ]}
+          />
+        </Section>
+      </Stack>
+    </>
+  );
+}

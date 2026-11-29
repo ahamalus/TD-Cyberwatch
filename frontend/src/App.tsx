@@ -19,6 +19,7 @@ import {
   IconLayoutDashboard,
   IconLifebuoy,
   IconTool,
+  IconZoomScan,
   IconListDetails,
   IconLock,
   IconMessages,
@@ -54,6 +55,7 @@ const { BillingPage, ReportsPage, SupportPage, TicketPage } = lazyModule<typeof 
 const { FilesPage, MonitoringPage } = lazyModule<typeof import("./pages/app/Files")>(() => import("./pages/app/Files"));
 const { HostingDetailPage, HostingListPage, NewHostingPage } = lazyModule<typeof import("./pages/app/Hosting")>(() => import("./pages/app/Hosting"));
 const { IncidentDetailPage, IncidentsPage } = lazyModule<typeof import("./pages/app/Incidents")>(() => import("./pages/app/Incidents"));
+const { CaseDetailPage, InvestigationCentrePage } = lazyModule<typeof import("./pages/app/Investigations")>(() => import("./pages/app/Investigations"));
 const { NotificationsPage } = lazyModule<typeof import("./pages/app/Notifications")>(() => import("./pages/app/Notifications"));
 const { OverviewPage } = lazyModule<typeof import("./pages/app/Overview")>(() => import("./pages/app/Overview"));
 const { AccountSecurity, SettingsPage } = lazyModule<typeof import("./pages/app/Settings")>(() => import("./pages/app/Settings"));
@@ -106,6 +108,7 @@ function CustomerLayout() {
       label: "Respond",
       items: [
         { label: "Incidents", to: `${base}/incidents`, icon: IconAlertTriangle, visible: can("incidents:read") },
+        { label: "Investigations", to: `${base}/investigations`, icon: IconZoomScan, visible: can("incidents:read") },
         { label: "Notifications", to: `${base}/notifications`, icon: IconBell, visible: can("notifications:read") },
         { label: "Reports", to: `${base}/reports`, icon: IconReportAnalytics, visible: can("reports:read") },
       ],
@@ -206,6 +209,7 @@ export function opsNavGroups(can: (perm: string) => boolean): NavGroup[] {
         { label: "Malware Findings", to: "/ops/malware", icon: IconBug },
         { label: "Log Analysis", to: "/ops/logs", icon: IconListDetails },
         { label: "Incidents", to: "/ops/incidents", icon: IconAlertTriangle, visible: can("ops:incidents:read") },
+        { label: "Investigation Centre", to: "/ops/investigations", icon: IconZoomScan, visible: can("ops:incidents:read") },
         { label: "Notifications", to: "/ops/notifications", icon: IconBell, visible: can("ops:jobs:read") },
         { label: "Evidence", to: "/ops/evidence", icon: IconFileSearch },
         { label: "Worker Health", to: "/ops/workers", icon: IconCpu, visible: can("platform:health:read") },
@@ -303,6 +307,8 @@ export function App() {
         <Route path="files" element={<FilesPage />} />
         <Route path="incidents" element={<IncidentsPage />} />
         <Route path="incidents/:incidentId" element={<IncidentDetailPage />} />
+        <Route path="investigations" element={<InvestigationCentrePage />} />
+        <Route path="investigations/cases/:caseId" element={<CaseDetailPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="billing" element={<BillingPage />} />
@@ -337,6 +343,7 @@ export function App() {
         <Route path="service-desk" element={<Ops.ServiceDeskPage />} />
         <Route path="service-desk/:ticketId" element={<Ops.DeskTicketPage />} />
         <Route path="remediation" element={<Ops.RemediationCentrePage />} />
+        <Route path="investigations" element={<Ops.OpsInvestigationCentrePage />} />
         <Route path="jobs" element={<Ops.ScanQueuePage />} />
         <Route path="diagnostics" element={<Ops.DiagnosticsPage />} />
         <Route path="files" element={<Ops.CapabilityNoticePage kind="files" />} />

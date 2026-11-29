@@ -193,6 +193,24 @@ runs in the background (seconds to a few minutes) and is read-only:
 
 It can only explain what the logs contain: hosts keep a limited history, so investigate soon after an incident.
 
+### Investigation Centre
+
+Customers (and staff through an access grant) open **Investigations** in the Respond menu:
+- **Leads**: findings CyberWatch linked together because they share a file, an attacker address or file content, a
+  file sits in a plugin/theme with an open known vulnerability, or two serious findings on one website happened
+  within 30 minutes. Each lead shows why every link was made and the most likely explanation (attack through a
+  vulnerable plugin, guessed/stolen password, uploaded script, backdoor left behind, tampered official files).
+  Outages, certificate and connection problems are listed on the timeline but never linked.
+- **Timeline**: incidents, flagged file changes, risky code, ways back in, vulnerabilities, fixes, investigations and
+  clean-up confirmations of the last 90 days, filterable by website and kind.
+- **Cases**: open a case from a lead (or hand-picked findings): notes, an entry-point investigation of the website's
+  access logs (read-only), and a conclusion, required to close it.
+- **Shared indicators**: addresses, file contents and file names found on more than one of the organisation's
+  websites.
+
+Staff see an **Investigation Centre** in Security Operations: addresses and malicious files seen in two or more
+organisations, as counts only (never which organisations), and every organisation's open cases.
+
 ### Remediation plans and the Remediation Centre
 
 On an authorised service request, the assigned engineer (with an active access grant) clicks **Build plan** in
