@@ -435,49 +435,53 @@ class Wordfence:
     def fetch_raw(self, feed: str | None = None) -> HttpResult:
         return self.request(feed or self.feed, self.max_bytes, 300.0, self.retries)
 
-    def fetch(self) -> tuple[list[VulnRecord], FeedStats]:
-        """Download and validate the configured feed (production by default). If the production feed is larger than
-        the size limit, the lighter scanner feed is used instead and the stats say so."""
-        feed = self.feed
-        r = self.fetch_raw(feed)
-        note = ""
-        if r.truncated and feed == "production":
-            note = (f"production feed larger than {self.max_bytes >> 20} MB (CW_WORDFENCE_MAX_FEED_MB): used the "
-                    "scanner feed, without descriptions")
-            log.warning("wordfence_feed_fallback", reason=note)
-            feed = "scanner"
-            r = self.fetch_raw(feed)
-        if r.truncated:
-            raise ProviderError(self.name, f"The {feed} feed is larger than {self.max_bytes >> 20} MB "
-                                           "(CW_WORDFENCE_MAX_FEED_MB); it was not used.")
-        records, stats = normalise_feed(iter_feed(r.body), feed)
+    def parse(self, body: bytes, feed: str) -> tuple[list[VulnRecord], FeedStats]:
+        records, stats = normalise_feed(iter_feed(body), feed)
         if stats.vulnerabilities and not records:
             raise ProviderError(self.name, "The feed contained entries but none could be read; its format may have "
                                            "changed. Run `python -m app.cli wordfence-check`.")
         if not stats.vulnerabilities:
             raise ProviderError(self.name, "The feed was empty.")
-        self.note = note
         return records, stats
 
+    def fetch(self) -> tuple[list[VulnRecord], FeedStats]:
+        """Download and validate the configured feed (production by default). If the production feed is larger than
+        the size limit, the lighter scanner feed is used instead and ``note`` says so."""
+        feed = self.feed
+        r = self.fetch_raw(feed)
+        self.note = ""
+        if r.truncated and feed == "production":
+            self.note = (f"production feed larger than {self.max_bytes >> 20} MB (CW_WORDFENCE_MAX_FEED_MB): used the "
+                         "scanner feed, without descriptions")
+            log.warning("wordfence_feed_fallback", reason=self.note)
+            feed = "scanner"
+            r = self.fetch_raw(feed)
+        if r.truncated:
+            raise ProviderError(self.name, f"The {feed} feed is larger than {self.max_bytes >> 20} MB "
+                                           "(CW_WORDFENCE_MAX_FEED_MB); it was not used.")
+        return self.parse(r.body, feed)
+
     def probe(self) -> dict[str, Any]:
-        """Prove a key works: an authenticated request to the v3 feed whose answer must be HTTP 200 JSON containing
-        at least one valid vulnerability record. Reads only the first 2 MB (the full feed is downloaded by the
-        background sync). Raises ProviderError with the HTTP status when it fails."""
-        r = self.request(self.feed, 2 << 20, 60.0, retries=1)
+        """Prove a key works: one authenticated request to the v3 feed whose answer must be HTTP 200 JSON with valid
+        vulnerability records. Wordfence allows about one feed download per key every 30 minutes, so the whole feed
+        is downloaded here once and returned in ``body`` for the background import (no second download). Raises
+        ProviderError with the HTTP status when it fails."""
+        r = self.request(self.feed, self.max_bytes, 180.0, retries=1)
+        head = r.body[: 2 << 20]
         pairs = []
-        for pair in iter_feed(r.body, partial=r.truncated):
+        for pair in iter_feed(head, partial=len(r.body) > len(head) or r.truncated):
             pairs.append(pair)
             if len(pairs) >= 25:
                 break
-        records, stats = normalise_feed(iter(pairs), self.feed)
+        records, _ = normalise_feed(iter(pairs), self.feed)
         if not records:
             raise ProviderError(self.name, "Wordfence answered HTTP 200 but no valid vulnerability record could be "
                                            "read from the feed; its format may have changed (run "
                                            "`python -m app.cli wordfence-check`).", "error", 200)
         sample = records[0]
         return {"api_version": WF_API_VERSION, "feed": self.feed, "endpoint": self.url(), "checked": len(pairs),
-                "valid": len(records), "sample": f"{sample.title[:120]}"
-                + (f" ({sample.cve})" if sample.cve else "")}
+                "valid": len(records), "bytes": len(r.body), "body": None if r.truncated else r.body,
+                "sample": f"{sample.title[:120]}" + (f" ({sample.cve})" if sample.cve else "")}
 
 
 # ---------------------------------------------------------------- NVD

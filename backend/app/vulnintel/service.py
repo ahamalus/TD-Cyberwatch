@@ -117,6 +117,50 @@ def vulnerability_data(db: Session) -> tuple[bool, str | None]:
 # ---------------------------------------------------------------- refresh: Wordfence
 
 
+def _handoff_path(feed: str):
+    from pathlib import Path
+
+    return Path(get_settings().intel_dir) / f"wordfence-{feed}.json.gz"
+
+
+def save_handoff(feed: str, body: bytes) -> bool:
+    """Keep a feed downloaded by a key test for the background import (gzip, atomic write). Never raises."""
+    import gzip
+    import os
+
+    try:
+        path = _handoff_path(feed)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(gzip.compress(body, compresslevel=1))
+        os.replace(tmp, path)
+        return True
+    except OSError as exc:
+        log.warning("wordfence_handoff_not_saved", error=f"{type(exc).__name__}: {exc}")
+        return False
+
+
+def take_handoff(feed: str) -> bytes | None:
+    """A feed handed over by a recent key test (removed once read), or None."""
+    import gzip
+    import time
+
+    path = _handoff_path(feed)
+    try:
+        age = time.time() - path.stat().st_mtime
+    except OSError:
+        return None
+    try:
+        if age > get_settings().wordfence_handoff_max_minutes * 60:
+            return None
+        return gzip.decompress(path.read_bytes())
+    except (OSError, EOFError, ValueError) as exc:
+        log.warning("wordfence_handoff_unreadable", error=f"{type(exc).__name__}: {exc}")
+        return None
+    finally:
+        path.unlink(missing_ok=True)
+
+
 def refresh_wordfence(db: Session, force: bool = True) -> dict[str, Any]:
     """Download the Wordfence v3 feed and replace the cached vulnerability records (all websites are matched against
     this cache; nothing downloads the feed per website or per page view). ``force=False`` reuses the cache when the
@@ -129,7 +173,12 @@ def refresh_wordfence(db: Session, force: bool = True) -> dict[str, Any]:
     wf = Wordfence()
     meta: dict[str, Any] = {"api_version": wf.api_version, "feed": wf.feed, "endpoint": wf.url()}
     try:
-        records, stats = wf.fetch()
+        handed = take_handoff(wf.feed) if wf.configured else None
+        if handed is not None:  # downloaded minutes ago by "Save and test": no second download
+            log.info("wordfence_handoff_used", feed=wf.feed, bytes=len(handed))
+            records, stats = wf.parse(handed, wf.feed)
+        else:
+            records, stats = wf.fetch()
     except ProviderError as exc:
         prev = dict(row.meta or {}) if row is not None else {}
         meta = {**prev, **meta, "http_status": exc.http_status}

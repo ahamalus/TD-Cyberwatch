@@ -227,6 +227,8 @@ def test_valid_key_connects_syncs_and_feeds_the_card(admin, world, monkeypatch, 
     assert r.json()["confirmed"].startswith("Connected: Wordfence Intelligence API v3 accepted the key")
     assert "Hello Dolly" in r.json()["confirmed"] or "WordPress" in r.json()["confirmed"], "real data was read"
     assert _wf_sync == ["sync"], "the full feed is synchronised in the background"
+    assert world.wf_paths == ["/api/intelligence/v3/vulnerabilities/production"], \
+        "one download: the feed fetched by the key test is imported (Wordfence allows ~1 per key per 30 min)"
     item = r.json()["item"]
     assert item["status"] == "connected" and item["last_test"]["ok"] and item["last_test"]["http_status"] == 200
     intel = item["intel"]
@@ -384,3 +386,19 @@ def test_fix_version_follows_the_installed_branch():
         "type": "core", "slug": "wordpress", "patched_versions": [f"5.{i}.1" for i in range(40)],
         "affected_versions": {"a": {"from_version": "5.0", "to_version": "5.39.0"}}}]}})
     assert len(records[0].patched_versions) == 40, "every branch's patched version is kept"
+
+
+def test_handoff_is_used_once_and_only_while_fresh(world, monkeypatch):
+    body = json.dumps({"h": v3_production(HELLO_VULN)}).encode()
+    assert service.save_handoff("production", body)
+    with platform_session() as db:
+        r = service.refresh_wordfence(db)
+        db.commit()
+    assert r["state"] == "ok" and r["vulnerabilities"] == 1 and world.wf_paths == [], "imported without downloading"
+    assert service.take_handoff("production") is None, "removed once imported"
+    service.save_handoff("production", body)
+    monkeypatch.setattr(get_settings(), "wordfence_handoff_max_minutes", -1)
+    with platform_session() as db:
+        r = service.refresh_wordfence(db)
+        db.commit()
+    assert r["vulnerabilities"] == len(world.feed) and len(world.wf_paths) == 1, "a stale handoff is ignored: downloaded instead"

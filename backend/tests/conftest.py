@@ -18,6 +18,7 @@ os.environ["CW_CREDENTIAL_KEYS"] = "test1:" + base64.b64encode(b"T" * 32).decode
 os.environ["CW_COOKIE_SECURE"] = "false"
 os.environ["CW_OUTBOUND_ALLOW_CIDRS"] = '["127.0.0.0/8"]'
 os.environ["CW_STORAGE_DIR"] = "/tmp/cw-test-storage"  # noqa: S108
+os.environ["CW_INTEL_DIR"] = "/tmp/cw-test-intel"  # noqa: S108
 os.environ["CW_TRIAL_DAYS"] = "14"
 os.environ["CW_AVAILABILITY_RETRY_SECONDS"] = "0"  # confirm failures immediately (no 20 s wait)
 # No calls to wordpress.org from tests; tests of checksum verification enable it with a mocked transport.
@@ -94,6 +95,9 @@ def _clean() -> Iterator[None]:
     yield
     jobs.set_dispatcher(None)
     vuln_service.set_refresh_dispatcher(None)
+    import shutil
+
+    shutil.rmtree(get_settings().intel_dir, ignore_errors=True)
     owner = create_engine(OWNER_URL)  # TRUNCATE is an owner privilege
     with owner.begin() as conn:
         tables = [r[0] for r in conn.execute(text(

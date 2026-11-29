@@ -7,10 +7,13 @@ taken by the update instead).
 ## Wordfence Intelligence API v3 (fixes "Wordfence answered HTTP 410") - 2026-11-30
 
 **Database migration 0019** (adds columns only; run automatically). Rollback needs the backup taken by the update.
+**New Docker volume `intel`** (created automatically by `docker compose up`; mounted on api and worker-monitoring).
 
 - Cause: CyberWatch called `https://www.wordfence.com/api/intelligence/v2/vulnerabilities/scanner`. Wordfence removed
   API v1/v2; they answer HTTP 410 ("The requested version of this API has now been removed"). The key was never the
   problem, and the daily vulnerability refresh was failing for the same reason.
+- Wordfence allows about one feed download per key every 30 minutes (measured): Save and test downloads the feed
+  once and the worker imports that same download; a rate-limited sync retries itself (10 min ... 4 h).
 - Now: API v3, production feed (descriptions, CVSS, CWE, remediation) with automatic fallback to the scanner feed if
   the production feed is too large; key sent only as `Authorization: Bearer`. Save and test accepts a key only when
   Wordfence returns real vulnerability data; a failed test keeps the key in use. Clear messages for HTTP 400, 401,
@@ -22,13 +25,14 @@ taken by the update instead).
   `CW_WORDFENCE_API_BASE` (default v3), `CW_WORDFENCE_FEED` (production|scanner), `CW_WORDFENCE_CACHE_HOURS` (20),
   `CW_WORDFENCE_RETRIES` (3).
 
-After the update: Admin > Configuration > Wordfence Intelligence > enter the key > **Save and test**. Expect
-"Connected: Wordfence Intelligence API v3 accepted the key..." and, a few minutes later, a record count under *Last
-vulnerability sync*. Then on the server:
+After the update: Admin > Configuration > Wordfence Intelligence > enter the key > **Save and test** (once). Expect
+"Connected: Wordfence Intelligence API v3 accepted the key..." and, within a few minutes, about 48,000 records under
+*Vulnerability records* (45,265 vulnerabilities on 2026-11-29). The server check also downloads the feed, so run it
+only 30 minutes or more after the last Save and test or sync:
 ```bash
 sudo -u cyberwatch docker compose exec api python -m app.cli wordfence-check
 ```
-Expect `RESULT PASS` and a record count in the tens of thousands.
+Expect `RESULT PASS`.
 
 ## Integration keys in Admin > Configuration - 2026-11-30
 

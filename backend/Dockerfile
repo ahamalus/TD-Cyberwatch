@@ -19,9 +19,10 @@ RUN --mount=type=secret,id=extra_ca \
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
-RUN mkdir -p /var/lib/cyberwatch/storage && chown -R cyberwatch:cyberwatch /var/lib/cyberwatch
+RUN mkdir -p /var/lib/cyberwatch/storage /var/lib/cyberwatch/intel && chown -R cyberwatch:cyberwatch /var/lib/cyberwatch
 USER cyberwatch
 ENV CW_STORAGE_DIR=/var/lib/cyberwatch/storage
+ENV CW_INTEL_DIR=/var/lib/cyberwatch/intel
 EXPOSE 8000
 # Default: API. Workers/scheduler override the command in docker-compose.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--workers", "2"]

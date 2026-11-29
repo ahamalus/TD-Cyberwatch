@@ -212,9 +212,10 @@ def test_values(name: str, v: dict[str, Any]) -> tuple[str, dict[str, Any]]:
                 p = Wordfence(key=key).probe()
             except ProviderError as exc:
                 raise IntegrationError(exc.message, http_status=exc.http_status) from None
+            _pending_handoff[p["feed"]] = p["body"]  # imported by the worker if the key is accepted (save/retest)
             return (f"Connected: Wordfence Intelligence API {p['api_version']} accepted the key and returned valid "
-                    f"vulnerability data from the {p['feed']} feed (e.g. \"{p['sample']}\"). The full feed is now "
-                    "being synchronised in the background."), {}
+                    f"vulnerability data from the {p['feed']} feed ({p['bytes'] / 1_048_576:.0f} MB, e.g. "
+                    f"\"{p['sample']}\"). The vulnerability database is being updated in the background."), {}
         if name == "nvd":
             r = _http_get(s.nvd_api_base, headers={"apiKey": v["api_key"]}, params={"cveId": "CVE-2021-44228"})
             if r.status_code in (401, 403, 404):
@@ -340,12 +341,18 @@ def retest(db: Session, name: str, user_id=None) -> str:
     return confirmed
 
 
+_pending_handoff: dict[str, bytes | None] = {}  # feed downloaded by the last successful key test in this process
+
+
 def _queue_wordfence_sync() -> None:
     from app.vulnintel import service as vuln
 
+    for feed, body in list(_pending_handoff.items()):
+        _pending_handoff.pop(feed, None)
+        if body:
+            vuln.save_handoff(feed, body)
     try:
-        # A short delay: the key test has just used one request of the key's Wordfence allowance.
-        vuln.dispatch_wordfence_sync(0, countdown=60)
+        vuln.dispatch_wordfence_sync(0)
     except Exception as exc:  # noqa: BLE001 - the daily sync catches up; the key itself is fine
         log.warning("wordfence_sync_not_queued", error=type(exc).__name__)
 

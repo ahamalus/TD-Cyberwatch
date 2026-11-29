@@ -111,6 +111,8 @@ class Settings(BaseSettings):
     # Reuse the cached feed if the last successful download is younger than this (the daily sync always downloads).
     wordfence_cache_hours: int = 20
     wordfence_retries: int = 3
+    # A feed downloaded by a key test is imported by the worker if it is younger than this.
+    wordfence_handoff_max_minutes: int = 360
     wordfence_max_feed_mb: int = 400
     # Cached vulnerability data older than this is treated as unavailable (the daily refresh keeps it fresh).
     vuln_intel_max_age_hours: int = 72
@@ -165,6 +167,8 @@ class Settings(BaseSettings):
 
     # Protected local object storage for reports and large evidence objects.
     storage_dir: str = "var/storage"
+    # Vulnerability feed handoff between the API ("Save and test") and the checks worker (shared volume).
+    intel_dir: str = "var/intel"
 
     # Bootstrap administrator (only consumed by the bootstrap CLI command)
     bootstrap_admin_email: str | None = None

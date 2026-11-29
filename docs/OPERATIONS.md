@@ -332,15 +332,19 @@ Sources, each failing on its own (status per source on the tab and at `GET /api/
   (they answer HTTP 410 "the requested version of this API has now been removed"): a 410 means an old API address,
   never a bad key. Without a key, or if the last successful sync is older than `CW_VULN_INTEL_MAX_AGE_HOURS` (72),
   components show *Information unavailable*, never "safe", and open findings are not closed for lack of data.
-  - **Save and test** sends an authenticated request to the v3 feed and accepts the key only if Wordfence answers
-    HTTP 200 with at least one valid vulnerability record (it reads the first 2 MB); a rejected key never replaces
-    a working one. The full feed then syncs in the background.
+  - **Wordfence allows about one feed download per key every 30 minutes** (more answer HTTP 429 "API key limit
+    exceeded", without a Retry-After; measured 2026-11-29). CyberWatch therefore downloads once per action:
+  - **Save and test** downloads the feed once (about 14 MB, a few seconds) and accepts the key only if Wordfence
+    answers HTTP 200 with valid vulnerability records; a rejected key never replaces a working one. The download is
+    handed to the checks worker through the `intel` volume and imported in the background (no second download).
+    Avoid pressing Retest connection or Sync now repeatedly: each is a download and a second one within 30 minutes
+    is refused by Wordfence (the sync then retries automatically after 10 min, 30 min, 1 h, 2 h, 4 h).
   - **The card** shows connection status, API version and feed, key status, last successful test, last sync, number
     of records imported and the last API error, with **Retest connection**, **Sync now** and **Update API
     configuration**.
   - **Errors**: 400 invalid request, 401 key missing/invalid, 403 access denied, 404 wrong address, 410 retired API
-    version, 429 rate limited, 5xx Wordfence unavailable. 429 and 5xx are retried (3 attempts, honouring
-    Retry-After); a failed sync keeps the previous data. Logs record endpoint, status, Wordfence's message and time,
+    version, 429 rate limited, 5xx Wordfence unavailable. 5xx is retried at once (3 attempts); 429 and lasting
+    failures reschedule the sync (see above); a failed sync keeps the previous data. Logs record endpoint, status, Wordfence's message and time,
     never the key.
   - **Cache**: one central copy of the feed (`vulnerability_records`) for all websites; scans, pages and reports never
     download it. It is replaced by the daily sync (04:23 UTC) or **Sync now**, and reused if younger than

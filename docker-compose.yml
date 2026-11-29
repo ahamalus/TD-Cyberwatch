@@ -92,7 +92,9 @@ services:
     <<: *backend
     depends_on:
       migrate: { condition: service_completed_successfully }
-    volumes: ["storage:/var/lib/cyberwatch/storage"]
+    # intel: the Wordfence feed downloaded by "Save and test" is handed to the checks worker here, so it is not
+    # downloaded twice (Wordfence allows one download per key about every 30 minutes).
+    volumes: ["storage:/var/lib/cyberwatch/storage", "intel:/var/lib/cyberwatch/intel"]
     # Egress needed for Paystack verification and website ownership checks
     # (all outbound requests still pass the SSRF policy).
     networks: [internal, egress]
@@ -108,6 +110,7 @@ services:
     command: ["celery", "-A", "app.workers.celery_app", "worker", "-Q", "monitoring,checks", "-n", "monitoring@%h", "--concurrency", "${CW_MONITORING_CONCURRENCY:-4}", "--loglevel", "INFO"]
     depends_on:
       migrate: { condition: service_completed_successfully }
+    volumes: ["intel:/var/lib/cyberwatch/intel"]  # only the Wordfence feed handoff, not the evidence storage
     networks: [internal, egress]
 
   worker-notifications:
@@ -146,3 +149,4 @@ volumes:
   pgdata: {}
   redisdata: {}
   storage: {}
+  intel: {}
