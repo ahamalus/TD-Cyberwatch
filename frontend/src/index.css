@@ -1,0 +1,85 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Design tokens — RGB triplets so Tailwind can apply alpha. Contrast checked for WCAG 2.2 AA in both themes. */
+:root {
+  --c-bg: 246 248 252;
+  --c-surface: 255 255 255;
+  --c-surface-2: 240 243 250;
+  --c-border: 222 228 240;
+  --c-fg: 11 27 63;
+  --c-muted: 74 88 120;
+  --c-primary: 29 78 216;
+  --c-primary-fg: 255 255 255;
+  --c-primary-soft: 232 239 254;
+  --c-link: 29 78 216;
+  --c-accent: 11 27 63;
+  --c-success: 21 128 61;
+  --c-warning: 180 83 9;
+  --c-danger: 185 28 28;
+  --c-ring: 37 82 233;
+  color-scheme: light;
+}
+
+.dark {
+  --c-bg: 6 12 30;
+  --c-surface: 12 22 46;
+  --c-surface-2: 19 32 64;
+  --c-border: 36 50 90;
+  --c-fg: 230 235 247;
+  --c-muted: 160 174 205;
+  --c-primary: 44 92 230;
+  --c-primary-fg: 255 255 255;
+  --c-primary-soft: 22 40 88;
+  --c-link: 142 173 252;
+  --c-accent: 191 212 254;
+  --c-success: 74 222 128;
+  --c-warning: 251 191 36;
+  --c-danger: 248 113 113;
+  --c-ring: 142 173 252;
+  color-scheme: dark;
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    @apply bg-bg text-fg font-sans antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+    overflow-x: hidden;
+  }
+  :focus-visible { outline: 2px solid rgb(var(--c-ring)); outline-offset: 2px; border-radius: 6px; }
+  a { @apply text-link; }
+  h1, h2, h3, h4 { @apply tracking-tight text-fg; }
+  ::selection { background: rgb(var(--c-primary) / 0.2); }
+}
+
+@layer components {
+  .link { @apply text-link underline-offset-2 hover:underline; }
+  .card { @apply rounded-2xl border border-border bg-surface shadow-soft; }
+  .eyebrow { @apply text-xs font-semibold uppercase tracking-[0.12em] text-link; }
+  .hero-glow {
+    background:
+      radial-gradient(60rem 30rem at 85% -10%, rgb(var(--c-primary) / 0.10), transparent 60%),
+      radial-gradient(40rem 24rem at -10% 10%, rgb(11 27 63 / 0.06), transparent 60%);
+  }
+  .dark .hero-glow {
+    background:
+      radial-gradient(60rem 30rem at 85% -10%, rgb(var(--c-primary) / 0.22), transparent 60%),
+      radial-gradient(40rem 24rem at -10% 10%, rgb(142 173 252 / 0.06), transparent 60%);
+  }
+  .sr-only-focusable:not(:focus) { @apply sr-only; }
+  .scroll-thin { scrollbar-width: thin; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Leaflet container should respect theme borders */
+.leaflet-container { font: inherit; border-radius: 0.875rem; }
