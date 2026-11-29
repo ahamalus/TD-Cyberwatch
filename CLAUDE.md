@@ -33,7 +33,9 @@ Production: https://cyberwatch.trustdata.ng (Hyper-V VM behind Cloudflare Tunnel
 
 ## Current programme
 Follow `docs/SECURITY_PLATFORM_PLAN.md` phase by phase (Phase 2, vulnerability intelligence in `backend/app/vulnintel`,
-is done). Verified facts: NVD CVE API 2.0
+and Phase 3, code risk/tiers/persistence in `backend/app/analysis`, are done). When changing the code analyser, re-run
+it over real WordPress core and popular plugins (clone from GitHub; wordpress.org downloads are blocked in the
+sandbox) and keep genuine code below High. Verified facts: NVD CVE API 2.0
 (`https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=...`; fields `cve.metrics.cvssMetricV31[].cvssData.baseScore/
 baseSeverity`, `cve.descriptions[]`, CISA KEV `cve.cisaExploitAdd/cisaActionDue/cisaRequiredAction/
 cisaVulnerabilityName`). Wordfence docs could not be read from the sandbox (bot check): build its adapter

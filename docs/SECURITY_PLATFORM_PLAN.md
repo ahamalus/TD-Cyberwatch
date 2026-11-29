@@ -16,7 +16,7 @@ access path CyberWatch does not have yet; see "Dependencies").
 | 5 | Version checks | Exists (Phase 2) | Latest releases from wordpress.org, persisted per component, refreshed daily and after scans | - |
 | 6 | Vulnerability scanning | Exists (Phase 2) | Wordfence feed cached daily; persisted findings with open/remediated history; six classifications; NVD/CISA KEV enrichment; provider status | Live check of the Wordfence feed on the server (`app.cli wordfence-check`) |
 | 7 | File integrity monitoring | Exists | Full/incremental scans, change types, permissions, baseline approval, content approval, guarded data files | Diff view for changed files (needs stored content: plan E) |
-| 8 | Malware detection | Exists | ClamAV + YARA (self-tested against official WordPress), vendor checksum verification, heuristics, cached verdicts | No per-finding explanation; no entropy/obfuscation scoring; no confidence tiers in the brief's wording |
+| 8 | Malware detection | Exists (Phase 3) | ClamAV + YARA (self-tested against official WordPress), vendor checksum verification, heuristics, cached verdicts; built-in code risk analysis with per-finding explanation, obfuscation/entropy scoring, injected-line analysis against the official copy; confidence tiers (confirmed / likely / suspicious / low) | JavaScript and database content are not analysed |
 | 9 | Suspicious files | Exists | Scripts in uploads, disguised names, double extensions, hidden scripts | - |
 | 10 | SSL monitoring | Exists | Expiry/invalid/chain checks with incidents | - |
 | 11 | Security configuration checks | Missing | - | Headers, exposed files (.env/.git/backups), directory listing, XML-RPC, user enumeration, PHP version (plan C) |
@@ -77,8 +77,8 @@ rather than passing it silently.
 |---|---|---|
 | 1 | Audit and plan (this document) | Done |
 | 2 | Vulnerability intelligence: provider adapters (wordpress.org versions, Wordfence, NVD enrichment) with independent failure, persisted per-site software and vulnerability findings, classification (outdated / confirmed vulnerable / unsupported / potentially vulnerable / unavailable / remediated), theme detection, scheduled refresh, provider status | Done (2026-11-29): `app/vulnintel`, Software & vulnerabilities tab, `app.cli wordfence-check`; tests in `test_vulnintel.py`. Live Wordfence validation pending the key on the server |
-| 3 | Malware detection: confidence tiers, obfuscation/entropy scoring, persistence checks (section 3), built-in code risk analysis (roadmap A) | Next |
-| 4 | Threat explanations (what/where/why/consequences/fix/can-we-fix/verify; admin and executive views) and website security score with history; cleaned vs secured statuses | |
+| 3 | Malware detection: confidence tiers, obfuscation/entropy scoring, persistence checks (section 3), built-in code risk analysis (roadmap A) | Done (2026-11-29): `app/analysis` (code_risk, persistence, service), Threats & persistence tab; tests in `test_threats.py`. False-positive review against WordPress 6.7.1 core, Elementor, Query Monitor, WP-CLI, Action Scheduler, WordPress Importer and WP Super Cache (5,000+ PHP files): no genuine file above Medium except one core installer file (excluded once checksums verify it) |
+| 4 | Threat explanations (what/where/why/consequences/fix/can-we-fix/verify; admin and executive views) and website security score with history; cleaned vs secured statuses | Next |
 | 5 | Remediation engine: plans, Remediation Centre, verification outcomes, permission fixes, quarantine outside web root where possible, component updates (needs F) | |
 | 6 | Investigation Centre across findings | |
 | 7 | Dashboard and website security profile | |

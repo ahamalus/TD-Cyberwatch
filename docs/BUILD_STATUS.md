@@ -122,7 +122,7 @@ Last updated: 2026-10-19 (session 1). Statuses: **Not Started · In Progress · 
 
 ## Known limitations
 - Polling-based detection only; no real-time file events. Malware scanning covers files up to 10 MB that CyberWatch can read; it cannot see what is never written to disk (e.g. injected database content).
-- Risk scoring per incident is a documented heuristic; there is no per-code-change analysis yet (planned: A, B below).
+- Risk scoring per incident is a documented heuristic. Code risk analysis (A, done 2026-11-29) covers PHP files only; JavaScript, database content and files skipped by SSH remote hashing are not analysed. AI review (B) is still planned.
 - CyberWatch keeps fingerprints, not copies, of a site's own files: custom files cannot be diffed or restored (planned: E).
 - Remediation covers files only (WordPress core/plugin restore, quarantine); database cleanup is manual (planned: F).
 - WHM and SSH connectors are tested against simulated servers only; first live use should follow CONNECTORS.md checklists.
@@ -133,7 +133,7 @@ Last updated: 2026-10-19 (session 1). Statuses: **Not Started · In Progress · 
 
 | # | Upgrade | What it adds | Needs |
 |---|---|---|---|
-| A | **Code risk analysis (built-in)** | Every changed PHP file analysed without sending code anywhere: exact injected lines for WordPress files (diff against the official copy), indicators (decode-and-execute, shell commands from request input, file writes from uploads, remote payload downloads, hidden administrator creation, changes inside login/authentication functions, heavy obfuscation), 0-100 score and Low/Medium/High/Critical, affected functions, impact, remediation, false-positive assessment | ~2-3 days |
+| A | **Code risk analysis (built-in)** (done 2026-11-29, `app/analysis`) | Every changed PHP file analysed without sending code anywhere: exact injected lines for WordPress files (diff against the official copy), indicators (decode-and-execute, shell commands from request input, file writes from uploads, remote payload downloads, hidden administrator creation, changes inside login/authentication functions, heavy obfuscation), 0-100 score and Low/Medium/High/Critical, affected functions, impact, remediation, false-positive assessment | ~2-3 days |
 | B | **AI code review (Claude, opt-in per organisation)** | Tailored explanation, impact, remediation and false-positive judgement for Medium+ findings, alongside (never replacing) A; structured output; secrets stripped before sending; falls back to A on refusal | Anthropic API key (server `.env`); privacy notice adds Anthropic as sub-processor; ~$0.02-0.05 per reviewed file |
 | C | **Security assessment (automated, non-intrusive)** | On verified websites only, with the customer's authorisation per scan: TLS and security headers, exposed files (.env, .git, backups, wp-config copies), directory listing, WordPress user enumeration, XML-RPC, version disclosure, admin pages exposed, known-vulnerable software (reuses the investigation's version/vulnerability check), cookie flags; rate-limited, no exploitation, no password guessing, no load; findings as incidents plus a report | ~3-4 days |
 | D | **Penetration testing as a managed service** | Service-desk request type "Penetration test" with a scope and rules-of-engagement form the customer signs, testing window, staff tooling, findings tracked to retest, and a report/attestation template | Qualified testers; contract template; insurance |

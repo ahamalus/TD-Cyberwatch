@@ -45,6 +45,7 @@ from app.models.scans import (
     VendorChecksums,
     WorkerHeartbeat,
 )
+from app.models.threats import CodeAnalysis, PersistenceFinding
 from app.models.vulns import (
     ComponentRelease,
     CveRecord,
@@ -70,6 +71,8 @@ RLS_TABLES = [
     "file_inventory_items",
     "software_installs",
     "vulnerability_findings",
+    "code_analyses",
+    "persistence_findings",
     "log_cursors",
     "file_changes",
     "availability_checks",
@@ -93,6 +96,7 @@ __all__ = [
     "AuditEvent",
     "AvailabilityCheck",
     "CapabilityDiscovery",
+    "CodeAnalysis",
     "ComponentRelease",
     "CveRecord",
     "ConnectorCapability",
@@ -127,6 +131,7 @@ __all__ = [
     "Permission",
     "Plan",
     "PlatformRoleAssignment",
+    "PersistenceFinding",
     "PlatformSetting",
     "Report",
     "Role",

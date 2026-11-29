@@ -193,6 +193,28 @@ runs in the background (seconds to a few minutes) and is read-only:
 
 It can only explain what the logs contain: hosts keep a limited history, so investigate soon after an incident.
 
+### Malware confidence, code risk and persistence checks
+
+The website's **Threats & persistence** tab lists every file with a finding and how confident it is:
+*Confirmed malicious* (antivirus signature, or critical code risk confirmed by a YARA rule), *Likely malicious*
+(critical code risk; or high code risk plus YARA, code injected into an official file, or a location where scripts do
+not belong), *Suspicious* (YARA alone, high code risk alone, medium code risk in such a location), *Low risk*.
+
+The code analysis (`app/analysis/code_risk.py`) runs on CyberWatch's server only and never executes anything. It
+reads new or changed PHP files during the scan (comments ignored) and reports indicators (code or commands from web
+requests, decode-and-run, remote includes and payloads, file writes from requests, hidden administrators, login
+bypasses, changes inside login code, obfuscation), a 0-100 score, the lines and functions involved, the impact, how
+to fix it and whether a false positive is plausible. For WordPress core/plugin files that differ from the official
+release, only the injected lines are analysed (the official copy is fetched and checksum-verified). Incidents are
+opened for new *Likely*/*Confirmed* code findings not already alerted by ClamAV/YARA, and for injected code rated
+High or Critical.
+
+Persistence checks (ways back in): auto-prepend files, `.htaccess` handlers that run images as PHP, conditional or
+external redirects, extra includes in `wp-config.php`, must-use plugins, PHP in uploads, quarantined files that came
+back. Cron jobs, administrator accounts and database injections show **Not checked** until database or WordPress
+plugin access exists. High/critical findings open incidents (category *suspected compromise*); a finding is
+resolved when its file is read again without it, or the file is gone.
+
 ### Vulnerability intelligence
 
 Every WordPress core, plugin and theme found by file scans is classified on the website's **Software &

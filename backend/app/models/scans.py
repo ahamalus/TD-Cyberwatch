@@ -194,6 +194,10 @@ class FileInventoryItem(UUIDPk, Base):
     # software, or no checksum list available). vendor_ref names the package, e.g. "wordpress 6.7.1".
     vendor_status: Mapped[str | None] = mapped_column(String(16))
     vendor_ref: Mapped[str | None] = mapped_column(String(200))
+    # Code risk analysis and malware confidence (app/analysis): set for files with any finding.
+    risk_score: Mapped[int | None] = mapped_column(Integer)
+    risk_level: Mapped[str | None] = mapped_column(String(16))
+    threat_tier: Mapped[str | None] = mapped_column(String(16))  # confirmed | likely | suspicious | low
 
     __table_args__ = (
         UniqueConstraint("website_id", "path", name="uq_inventory_website_path"),

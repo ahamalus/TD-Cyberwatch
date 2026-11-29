@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.connectors.base import Capability, ConnectorError, safe_join
 from app.connectors.registry import build_connector
 from app.core.config import get_settings
+from app.core.logging import get_logger
 from app.db.base import utcnow
 from app.models import (
     ConnectorCapability,
@@ -59,6 +60,8 @@ FILE_TYPES = {
     ".tar": "archive", ".sql": "sql", ".py": "python", ".sh": "shell", ".pl": "perl", ".htaccess": "config",
     ".ini": "config", ".pdf": "document",
 }
+
+log = get_logger("file_scan")
 
 
 class ScanPreconditionFailed(Exception):
@@ -402,7 +405,8 @@ def _raise_incidents(
 
 def _raise_malware_incidents(db: Session, website: Website, snapshot: FileSnapshot, result: InventoryResult,
                              tenant_is_demo: bool, vendor_report: vendor.VendorReport | None = None,
-                             previous: dict[str, PrevEntry] | None = None) -> list[uuid.UUID]:
+                             previous: dict[str, PrevEntry] | None = None,
+                             analyses: dict[str, dict[str, Any]] | None = None) -> list[uuid.UUID]:
     """One incident per flagged file that is new or changed at its path, or whose verdict was just produced
     (rescan, rule update). Unchanged files with a cached verdict do not re-alert. The verdict cache is shared
     by content hash, so a cached verdict alone must never hide a file appearing at a new path or site.
@@ -423,6 +427,7 @@ def _raise_malware_incidents(db: Session, website: Website, snapshot: FileSnapsh
         confirmed = v.status == malware.INFECTED and not genuine
         sigs = [s for s in v.signatures if s.startswith("clamav:")] if v.status == malware.INFECTED else v.signatures
         names = ", ".join(s.partition(":")[2] for s in sigs)
+        analysis = (analyses or {}).get(e.path)
         spec = DetectionSpec(
             tenant_id=website.tenant_id,
             website_id=website.id,
@@ -432,6 +437,7 @@ def _raise_malware_incidents(db: Session, website: Website, snapshot: FileSnapsh
             summary=(" ".join(malware.describe_signature(s) for s in sigs) + f" Path: {e.path}."
                      + (f" Note: this file is byte-for-byte identical to the official {genuine} release, so the "
                         "antivirus signature is probably a false positive; confirm before acting." if genuine else "")
+                     + (f" Code analysis: {analysis['explanation']['summary']}" if analysis else "")
                      )[:2000],
             category="malware",
             finding_class="confirmed_malware" if confirmed else "heuristic_suspicion",
@@ -458,7 +464,10 @@ def _raise_malware_incidents(db: Session, website: Website, snapshot: FileSnapsh
                          "signatures": v.signatures, "matched_text": v.matched_text, "engine": v.engine,
                          "signature_db_version": v.db_version,
                          "scanned_at": v.scanned_at, "snapshot_id": str(snapshot.id),
-                         "official_release_match": genuine},
+                         "official_release_match": genuine,
+                         "code_analysis": {"score": analysis["score"], "level": analysis["level"],
+                                           "indicators": analysis["details"]["indicators"],
+                                           "explanation": analysis["explanation"]} if analysis else None},
                 reference_id=snapshot.id,
             )],
             requires_human_verification=not confirmed,
@@ -737,6 +746,14 @@ def run_file_scan(
     observer = vendor.WordPressObserver() if hash_files else None
     # PHP files in upload folders are read to recognise guarded data files (plugin logs; see guarded.py).
     guard = guarded.GuardObserver() if hash_files else None
+    # Code risk analysis of new/changed PHP content, and persistence checks on config files (app/analysis).
+    from app.analysis import persistence as persistence_checks
+    from app.analysis import service as threats
+
+    pobserver = persistence_checks.PersistenceObserver(website.hostname) if inspector is not None else None
+    collector = threats.CodeRiskCollector(db, website.id, pobserver) if inspector is not None else None
+    if inspector is not None:
+        inspector.collector = collector
     try:
         connector = build_connector(account, credential, definition)
         with connector.open_file_source(root) as source:
@@ -805,6 +822,18 @@ def run_file_scan(
 
         evaluate_after_scan(db, website)
     _update_inventory(db, website, snapshot, result, deleted, unverified, vendor_report)
+    threat_state = None
+    if collector is not None:
+        try:
+            with db.begin_nested():
+                complete = result.status == "completed"
+                threat_state = threats.persist(db, website, result, vendor_report, collector, complete)
+                threats.persist_persistence(db, website, result, pobserver, guard.guarded if guard else set(),
+                                            {c.path for c in changes if c.change_type in ("added", "renamed")},
+                                            complete, threat_state)
+        except Exception as exc:  # noqa: BLE001 - analysis problems never fail a scan
+            log.error("threat_analysis_failed", website=str(website.id), error=f"{type(exc).__name__}: {exc}")
+            threat_state = None
 
     snapshot.compared_to_snapshot_id = prev.id if prev else None
     snapshot.changes_added = sum(1 for c in changes if c.change_type == "added")
@@ -832,11 +861,18 @@ def run_file_scan(
     if inspector is not None:
         inspector.flush()
         opened += _raise_malware_incidents(db, website, snapshot, result, demo, vendor_report,
-                                           prev_entries if prev else {})
+                                           prev_entries if prev else {},
+                                           threat_state.fresh if threat_state else None)
     if vendor_report is not None:
         opened += _raise_vendor_incidents(db, website, snapshot, vendor_report, previous_vendor, result.entries, demo)
         if result.status == "completed":
             _resolve_verified_vendor_incidents(db, website, vendor_report, result.entries)
+    if threat_state is not None:
+        try:
+            with db.begin_nested():
+                opened += threats.raise_incidents(db, website, snapshot, result, threat_state, demo)
+        except Exception as exc:  # noqa: BLE001
+            log.error("threat_incidents_failed", website=str(website.id), error=f"{type(exc).__name__}: {exc}")
 
     website.last_scan_at = snapshot.completed_at
     website.last_scan_status = snapshot.status
@@ -866,5 +902,6 @@ def run_file_scan(
             "dirs_listed": sum(1 for e in result.entries.values() if e.entry_type == "dir" and e.hash_status == DIR_LISTED),
             "malware": inspector.summary() if inspector else {"unavailable_reason": "File hashing is not available."},
             "vendor": vendor_report.summary() if vendor_report else None,
+            "code_risk": threat_state.stats if threat_state else None,
         },
     )

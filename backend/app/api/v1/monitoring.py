@@ -148,6 +148,7 @@ def inventory(
         "hash_status": i.hash_status, "file_type": i.file_type, "state": i.state, "first_seen_at": i.first_seen_at,
         "last_seen_at": i.last_seen_at, "malware_status": i.malware_status, "malware_signatures": i.malware_signatures,
         "malware_scanned_at": i.malware_scanned_at, "vendor_status": i.vendor_status, "vendor_ref": i.vendor_ref,
+        "risk_score": i.risk_score, "risk_level": i.risk_level, "threat_tier": i.threat_tier,
     })
 
 
@@ -167,6 +168,19 @@ def software(
         "files_modified": r.files_modified, "files_unexpected": r.files_unexpected,
         "first_seen_at": r.first_seen_at, "last_seen_at": r.last_seen_at,
     } for r in rows]}
+
+
+@router.get("/websites/{website_id}/threats")
+def threats(
+    website_id: uuid.UUID,
+    ctx: TenantContext = Depends(require(P.INVENTORY_READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Files with malware or code-risk findings (confidence tier, score, explanation, injected lines) and the
+    persistence checks with their findings."""
+    from app.analysis.service import website_report
+
+    return website_report(db, _website(db, ctx, website_id))
 
 
 @router.get("/websites/{website_id}/vulnerabilities")

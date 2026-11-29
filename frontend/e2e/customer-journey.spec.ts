@@ -116,6 +116,13 @@ test("a simulated compromise opens an incident that can be closed as a false pos
   await page.getByRole("row", { name: /Sample site/ }).click();
   await expect(page.getByRole("heading", { name: "Sample site" })).toBeVisible();
   await scanAndWait(page);
+  // Threats & persistence tab: the planted script is a "PHP file in the uploads folder" persistence finding, and
+  // database-level checks are shown as not checked (never as passed).
+  await page.getByRole("tab", { name: "Threats & persistence" }).click();
+  await expect(page.getByText("PHP file in the uploads folder").first()).toBeVisible();
+  await expect(page.getByText("Not checked").first()).toBeVisible();
+  const axe = await new AxeBuilder({ page }).include("[role=tabpanel]").withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
+  expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 
   await page.goto(`${base(page)}/incidents`);
   const incident = page.getByText(`wso-shell-${stamp}.php`).first();

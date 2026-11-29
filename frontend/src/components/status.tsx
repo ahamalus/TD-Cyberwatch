@@ -274,3 +274,26 @@ const COMPONENT_CLASS: Record<string, Spec> = {
 export function ClassificationBadge({ value, tooltip }: { value: string; tooltip?: ReactNode }) {
   return <StatusBadge spec={COMPONENT_CLASS[value] ?? COMPONENT_CLASS.unavailable} value={value} tooltip={tooltip} />;
 }
+
+const THREAT_TIER: Record<string, Spec> = {
+  confirmed: { tone: "threat", icon: IconAlertOctagon, label: "Confirmed malicious" },
+  likely: { tone: "threat", icon: IconAlertTriangle, label: "Likely malicious" },
+  suspicious: { tone: "amber", icon: IconAlertTriangle, label: "Suspicious" },
+  low: { tone: "info", icon: IconInfoCircle, label: "Low risk" },
+};
+
+/** How confident CyberWatch is that a file is malicious (antivirus, YARA, code risk and location combined). */
+export function ThreatTierBadge({ tier, tooltip }: { tier: string; tooltip?: ReactNode }) {
+  return <StatusBadge spec={THREAT_TIER[tier] ?? { tone: "gray", icon: IconHelpCircle }} value={tier} tooltip={tooltip} />;
+}
+
+const CHECK_STATUS: Record<string, Spec> = {
+  passed: { tone: "secure", icon: IconCircleCheck, label: "Nothing found" },
+  attention: { tone: "threat", icon: IconAlertTriangle, label: "Needs attention" },
+  not_checked: { tone: "gray", icon: IconBan, label: "Not checked" },
+  pending: { tone: "info", icon: IconClock, label: "Pending" },
+};
+
+export function CheckStatusBadge({ status }: { status: string }) {
+  return <StatusBadge spec={CHECK_STATUS[status] ?? CHECK_STATUS.pending} value={status} />;
+}

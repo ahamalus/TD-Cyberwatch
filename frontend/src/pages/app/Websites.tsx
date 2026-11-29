@@ -55,6 +55,7 @@ import {
   SearchInput,
   Section,
 } from "../../components/ui";
+import { ThreatsPanel } from "./Threats";
 import { SoftwareVulnerabilitiesPanel } from "./Vulnerabilities";
 
 function useWebsites(params: Record<string, string | number | undefined>) {
@@ -418,10 +419,11 @@ export function WebsiteDetailPage() {
       />
 
       <Tabs value={tab} onChange={setTab} keepMounted={false}>
-        <Tabs.List mb="md">
+        <Tabs.List mb="md" style={{ overflowX: "auto", flexWrap: "nowrap" }}>
           <Tabs.Tab value="overview">Overview</Tabs.Tab>
           <Tabs.Tab value="monitoring">Monitoring settings</Tabs.Tab>
           <Tabs.Tab value="scans">File scans</Tabs.Tab>
+          <Tabs.Tab value="threats">Threats & persistence</Tabs.Tab>
           <Tabs.Tab value="software">Software & vulnerabilities</Tabs.Tab>
           <Tabs.Tab value="availability">Availability & TLS</Tabs.Tab>
           <Tabs.Tab value="settings">Details</Tabs.Tab>
@@ -491,6 +493,10 @@ export function WebsiteDetailPage() {
 
         <Tabs.Panel value="scans">
           <SnapshotsPanel site={w} onBaseline={refresh} />
+        </Tabs.Panel>
+
+        <Tabs.Panel value="threats">
+          <ThreatsPanel websiteId={w.id} />
         </Tabs.Panel>
 
         <Tabs.Panel value="software">
