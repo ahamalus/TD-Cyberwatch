@@ -184,7 +184,7 @@ class AdminController extends Controller
     public function tools(ToolRegistry $registry)
     {
         return response()->json(['data' => array_values(array_map(fn ($t) => ['slug' => $t['slug'], 'name' => $t['name'], 'category' => $t['category'],
-            'operation' => $t['operation'], 'plan' => $t['plan'], 'credits' => $t['credits'], 'enabled' => $t['enabled']], $registry->all()))]);
+            'operation' => $t['operation'], 'plan' => $t['plan'], 'min_plan' => $t['plan'], 'credits' => $t['credits'], 'credit_cost' => $t['credits'], 'enabled' => $t['enabled']], $registry->all()))]);
     }
 
     public function updateTool(Request $request, string $slug)
@@ -252,14 +252,21 @@ class AdminController extends Controller
     public function aiProviders()
     {
         return response()->json(['data' => AiProvider::all()->map(fn ($p) => $p->only(['id', 'name', 'driver', 'model', 'base_url', 'effort', 'is_default', 'active', 'zero_retention', 'created_at'])
-            + ['has_api_key' => (bool) $p->getRawOriginal('api_key')])]);
+            + ['enabled' => $p->active, 'has_api_key' => (bool) $p->getRawOriginal('api_key')])]);
     }
 
     public function saveAiProvider(Request $request, ?int $id = null)
     {
         $d = $request->validate(['name' => ['required', 'string', 'max:80'], 'driver' => ['required', 'in:anthropic,openai_compatible'],
             'model' => ['required', 'string', 'max:120'], 'api_key' => ['nullable', 'string', 'max:500'], 'base_url' => ['nullable', 'url', 'max:255'],
-            'effort' => ['nullable', 'in:low,medium,high,xhigh,max'], 'is_default' => ['boolean'], 'active' => ['boolean'], 'zero_retention' => ['boolean']]);
+            'effort' => ['nullable', 'in:low,medium,high,xhigh,max'], 'is_default' => ['boolean'], 'active' => ['boolean'], 'enabled' => ['boolean'], 'zero_retention' => ['boolean']]);
+        if (array_key_exists('enabled', $d)) {
+            $d['active'] = $d['enabled'];
+            unset($d['enabled']);
+        }
+        if (empty($d['base_url'])) {
+            unset($d['base_url']);
+        }
         $p = $id ? AiProvider::findOrFail($id) : new AiProvider;
         if (empty($d['api_key'])) {
             unset($d['api_key']); // write-only: blank keeps the existing key
@@ -344,7 +351,7 @@ class AdminController extends Controller
     public function updateTicket(Request $request, string $uuid)
     {
         $t = SupportTicket::where('uuid', $uuid)->firstOrFail();
-        $t->update($request->validate(['status' => ['nullable', 'in:open,pending,resolved,closed'], 'priority' => ['nullable', 'in:low,normal,high,urgent']]));
+        $t->update($request->validate(['status' => ['nullable', 'in:open,awaiting_reply,resolved,closed'], 'priority' => ['nullable', 'in:low,normal,high,urgent']]));
 
         return response()->json(['data' => SupportController::presentTicket($t)]);
     }
@@ -354,7 +361,7 @@ class AdminController extends Controller
         $t = SupportTicket::where('uuid', $uuid)->firstOrFail();
         $d = $request->validate(['body' => ['required', 'string', 'max:10000']]);
         $t->messages()->create(['user_id' => $request->user()->id, 'body' => strip_tags($d['body']), 'is_staff' => true]);
-        $t->update(['status' => 'pending', 'assigned_to' => $t->assigned_to ?? $request->user()->id]);
+        $t->update(['status' => 'awaiting_reply', 'assigned_to' => $t->assigned_to ?? $request->user()->id]);
 
         return response()->json(['data' => SupportController::presentTicket($t->fresh())]);
     }

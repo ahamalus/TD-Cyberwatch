@@ -62,7 +62,7 @@ function readCollapsed() {
 }
 
 function SidebarNav({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
-  const isAdmin = useAuth((s) => s.user?.is_admin)
+  const isAdmin = useAuth((s) => !!s.user && (s.user.is_admin || s.user.role === 'support'))
   const items = isAdmin ? [...NAV, { to: '/admin', label: 'Admin', icon: ShieldCheck }] : NAV
   return (
     <nav aria-label="Application" className="flex-1 overflow-y-auto px-3 py-4">

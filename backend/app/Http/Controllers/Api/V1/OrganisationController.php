@@ -144,7 +144,7 @@ class OrganisationController extends Controller
         [$org] = $this->membership($request, $uuid, ['owner', 'admin']);
 
         return response()->json(Present::paginated(AuditLog::where('organisation_id', $org->id)->with('user:id,name,email')->latest('id')->paginate(50),
-            fn ($l) => ['action' => $l->action, 'user' => $l->user?->name, 'subject' => $l->subject_type, 'ip' => $l->ip, 'created_at' => $l->created_at]));
+            fn ($l) => ['action' => $l->action, 'actor' => $l->user?->name, 'user' => $l->user ? ['name' => $l->user->name] : null, 'subject' => $l->subject_type, 'ip' => $l->ip, 'created_at' => $l->created_at]));
     }
 
     /** @return array{0: Organisation, 1: string} */

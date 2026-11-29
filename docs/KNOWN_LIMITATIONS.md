@@ -46,6 +46,11 @@ Honest record of what is limited, approximate, dependent on third parties, or no
 * **Workspaces**: organisation-level sharing is implemented; per-workspace membership tables exist but the UI/API
   for multiple workspaces per organisation is not yet exposed.
 
+## Frontend limitations
+* Files chosen before sign-in are held in memory only; a full page reload loses them.
+* PDF editor highlight/underline/strike-out use text search, not free text selection; freehand ink has no keyboard alternative.
+* Inter font is loaded from Google Fonts and map tiles from OpenStreetMap (third-party requests; self-host for strict privacy).
+
 ## Environment limitations of this build
 * Docker images were written but **could not be built in the development sandbox** (Docker Hub rate limiting and no
   direct DNS egress for build containers). Build them in CI before first deployment.

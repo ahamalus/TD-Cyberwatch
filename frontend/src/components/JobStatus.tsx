@@ -18,7 +18,7 @@ const STATUS_TEXT: Record<string, string> = {
 }
 
 function StepIcon({ status }: { status: string }) {
-  if (status === 'completed') return <CheckCircle2 className="h-4 w-4 text-success" aria-hidden />
+  if (status === 'completed' || status === 'done') return <CheckCircle2 className="h-4 w-4 text-success" aria-hidden />
   if (status === 'failed') return <XCircle className="h-4 w-4 text-danger" aria-hidden />
   if (status === 'running' || status === 'processing') return <Loader2 className="h-4 w-4 animate-spin text-link" aria-hidden />
   if (status === 'skipped') return <MinusCircle className="h-4 w-4 text-muted" aria-hidden />

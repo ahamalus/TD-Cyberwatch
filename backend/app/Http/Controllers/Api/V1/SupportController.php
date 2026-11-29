@@ -43,7 +43,7 @@ class SupportController extends Controller
         return ['uuid' => $t->uuid, 'subject' => $t->subject, 'category' => $t->category, 'status' => $t->status, 'priority' => $t->priority,
             'user' => $t->user?->only(['id', 'name', 'email']), 'created_at' => $t->created_at,
             'messages' => $t->messages()->with('user:id,name')->orderBy('id')->get()->map(fn ($m) => ['body' => $m->body, 'is_staff' => $m->is_staff,
-                'author' => $m->user?->name, 'created_at' => $m->created_at])];
+                'author' => $m->user?->name, 'author_name' => $m->user?->name, 'created_at' => $m->created_at])];
     }
 
     private function present(SupportTicket $t): array

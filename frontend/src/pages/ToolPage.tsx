@@ -37,6 +37,9 @@ function GenericTool({ tool, run, guest, recovery }: ToolUiProps) {
   const batch = batchCapable && separate && count > 1
   const maxFiles = batchCapable && separate ? 500 : tool.max_files
   const tooFew = count < Math.max(1, tool.min_files)
+  useEffect(() => {
+    if (batchCapable && count > 1 && !separate) setSeparate(true)
+  }, [batchCapable, count, separate])
 
   const submit = () => {
     const errs = validateParams(tool.params, values)
@@ -56,7 +59,7 @@ function GenericTool({ tool, run, guest, recovery }: ToolUiProps) {
           <ToolFiles tool={tool} upload={run.upload} maxOverride={maxFiles} disabled={run.busy} inputRef={inputRef} />
           {batchCapable && (
             <div className="mt-4 rounded-xl bg-surface-2 p-3">
-              <Checkbox label="Process each file separately (batch)" description="Upload several files and run this tool once per file. Results can be downloaded together as a ZIP." checked={separate} onChange={(e) => setSeparate(e.target.checked)} disabled={run.busy} />
+              <Checkbox label="Process each file separately (batch)" description="Upload several files and run this tool once per file. Results can be downloaded together as a ZIP." checked={separate} onChange={(e) => setSeparate(e.target.checked)} disabled={run.busy || count > 1} />
             </div>
           )}
         </Card>
@@ -141,7 +144,7 @@ function ToolBody({ tool }: { tool: Tool }) {
     }
     if (pendingFiles.length) {
       const files = guest ? pendingFiles : takePending()
-      add(tool.max_files === 1 && tool.ui !== 'generic' ? files.slice(0, 1) : files)
+      add((tool.ui ?? 'generic') === 'generic' && tool.max_files === 1 ? files : files.slice(0, tool.max_files))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

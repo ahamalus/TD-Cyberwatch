@@ -11,11 +11,19 @@ export default function ImageCrop({ tool, run, guest, recovery }: ToolUiProps) {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null)
   const img = useRef<HTMLImageElement>(null)
+  const [shownWidth, setShownWidth] = useState(0)
   const start = useRef<[number, number] | null>(null)
   const item = run.upload.items[0]
   const src = useMemo(() => (item?.file ? URL.createObjectURL(item.file) : item?.remote?.preview_url ?? null), [item])
   useEffect(() => () => (src?.startsWith('blob:') ? URL.revokeObjectURL(src) : undefined), [src])
 
+  useEffect(() => {
+    const el = img.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => setShownWidth(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [src])
   const ratio = () => {
     const el = img.current
     return el && natural ? natural.w / el.clientWidth : 1
@@ -28,7 +36,7 @@ export default function ImageCrop({ tool, run, guest, recovery }: ToolUiProps) {
   const setBox = (a: [number, number], b: [number, number]) =>
     setValues((v) => ({ ...v, x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.max(1, Math.abs(b[0] - a[0])), height: Math.max(1, Math.abs(b[1] - a[1])) }))
 
-  const k = natural && img.current ? img.current.clientWidth / natural.w : 0
+  const k = natural && shownWidth ? shownWidth / natural.w : 0
   const box = { x: Number(values.x) || 0, y: Number(values.y) || 0, w: Number(values.width) || 0, h: Number(values.height) || 0 }
 
   const submit = () => {
@@ -58,6 +66,7 @@ export default function ImageCrop({ tool, run, guest, recovery }: ToolUiProps) {
                   onLoad={(e) => {
                     const el = e.currentTarget
                     setNatural({ w: el.naturalWidth, h: el.naturalHeight })
+                    setShownWidth(el.clientWidth)
                     setValues((v) => (v.width ? v : { ...v, x: 0, y: 0, width: el.naturalWidth, height: el.naturalHeight }))
                   }}
                   onPointerDown={(e) => {

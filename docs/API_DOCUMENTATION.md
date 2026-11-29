@@ -137,7 +137,7 @@ organisations: [{uuid, name, role}], is_admin }`
 | GET | `/organisations/{uuid}/activity` | audit log for the organisation (admins) |
 
 ### Developer
-`GET|POST /api-keys` (POST returns `{ data, secret }` — secret shown once), `DELETE /api-keys/{uuid}`;
+`GET|POST /api-keys` (`{ name, environment: live|test }`; POST returns `{ data, secret }` — secret shown once), `DELETE /api-keys/{uuid}`;
 `GET|POST /webhooks` (`{ url, events: ["job.completed","job.failed","batch.completed","signature.completed"] }` → returns signing `secret` once), `DELETE /webhooks/{uuid}`, `POST /webhooks/{uuid}/test`.
 
 ### Billing

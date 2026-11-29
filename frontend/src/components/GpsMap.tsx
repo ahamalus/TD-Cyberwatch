@@ -19,5 +19,10 @@ export function GpsMap({ latitude, longitude, label }: { latitude: number; longi
       map.remove()
     }
   }, [latitude, longitude, label])
-  return <div ref={el} className="h-64 w-full overflow-hidden rounded-xl border border-border sm:h-80" role="region" aria-label={`Map showing location ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`} />
+  return (
+    <div>
+      <div ref={el} className="h-64 w-full overflow-hidden rounded-xl border border-border sm:h-80" role="region" aria-label={`Map showing location ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`} />
+      <p className="mt-1.5 text-xs text-muted">Map tiles are loaded by your browser from OpenStreetMap, which receives the map area being viewed.</p>
+    </div>
+  )
 }

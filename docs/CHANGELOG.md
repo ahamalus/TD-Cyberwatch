@@ -15,4 +15,8 @@
   admin (analytics, users, tools, plans, AI providers, settings, audit, payments, announcements, support), retention
   and account-deletion jobs, Horizon.
 - 44 feature tests + end-to-end integration test; verified on SQLite and MariaDB.
+- React 19 SPA: landing, searchable tool directory, 102 tool pages with specialised editors (metadata viewer/editor,
+  PDF organiser/editor/redaction/signing/forms, AI chat, image crop), dashboard, files, history, batch studio, signature
+  workflows incl. public signer page, developer centre, organisation, billing, settings (2FA, export, deletion), support,
+  full admin area; dark mode; WCAG-oriented components; 28 Vitest tests; Playwright E2E against the live stack.
 - Docker/Compose/Nginx deployment configuration; complete documentation set.

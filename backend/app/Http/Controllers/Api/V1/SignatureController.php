@@ -218,12 +218,13 @@ class SignatureController extends Controller
         $out = ['uuid' => $r->uuid, 'title' => $r->title, 'status' => $r->status, 'sequential' => $r->sequential,
             'expires_at' => $r->expires_at, 'completed_at' => $r->completed_at, 'created_at' => $r->created_at,
             'signers' => $r->signers->map(fn ($s) => ['name' => $s->name, 'email' => $s->email, 'order' => $s->order, 'status' => $s->status,
-                'viewed_at' => $s->viewed_at, 'signed_at' => $s->signed_at])];
+                'viewed_at' => $s->viewed_at, 'signed_at' => $s->signed_at, 'decline_reason' => $s->decline_reason])];
         if ($detail) {
             $out['message'] = $r->message;
             $out['document'] = $r->currentFile ? Present::file($r->currentFile) : null;
-            $out['audit_trail'] = AuditLog::where('subject_type', 'SignatureRequest')->where('subject_id', $r->uuid)->orderBy('id')
-                ->get(['action', 'ip', 'context', 'created_at']);
+            $out['audit_trail'] = AuditLog::where('subject_type', 'SignatureRequest')->where('subject_id', $r->uuid)->with('user:id,name')->orderBy('id')
+                ->get()->map(fn ($a) => ['action' => $a->action, 'event' => $a->action, 'actor' => $a->context['signer'] ?? $a->user?->name,
+                    'ip' => $a->ip, 'details' => $a->context, 'context' => $a->context, 'created_at' => $a->created_at]);
         }
 
         return $out;
