@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     ai_model: str = ""
     ai_base_url: str = ""
     ai_max_input_chars: int = 400_000
+    # PEM bundle of CAs trusted for digital-signature validation (default: system bundle)
+    trust_roots_pem: str = "/etc/ssl/certs/ca-certificates.crt"
 
 
 @lru_cache

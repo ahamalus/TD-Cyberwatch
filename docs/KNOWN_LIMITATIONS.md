@@ -31,8 +31,8 @@ Honest record of what is limited, approximate, dependent on third parties, or no
 * **Video metadata removal** supports full container stripping only (selective removal not offered).
 * **PDF/A**: produced by Ghostscript; formal validation (veraPDF) is not run.
 * **Digital signatures**: PAdES-B with the user's PKCS#12; no RFC 3161 timestamping authority, LTV or OCSP/CRL
-  embedding yet; "trusted" requires the signer chain to be in the server trust store (OS store is used, deprecated
-  in pyhanko-certvalidator → configure explicit trust roots). No legal-validity claims are made.
+  embedding yet; "trusted" requires the signer chain to be in the configured CA bundle (`MS_TRUST_ROOTS_PEM`, default: system
+  CA bundle) — document-signing CAs (e.g. AATL/EUTL members) must be added explicitly. No legal-validity claims are made.
 * **Signature workflow reminders**: re-sending a link re-issues the token (old link stops working).
 * **Comparison** of PDFs/Office files is text/structure-based, not visual pixel diff (image comparison is pixel-based).
 * **AI**: requires a configured provider; documents above 400 000 characters are rejected rather than truncated;

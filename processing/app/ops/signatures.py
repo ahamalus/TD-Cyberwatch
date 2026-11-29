@@ -115,6 +115,21 @@ def op_sign_digital(ctx: Context):
                       "MetaStudio makes no claim of legal validity."}
 
 
+def _trust_roots() -> list:
+    """Load the configured CA bundle explicitly (implicit OS trust stores are deprecated in certvalidator)."""
+    from asn1crypto import pem, x509
+    from ..config import get_settings
+    path = Path(get_settings().trust_roots_pem)
+    roots = []
+    if path.is_file():
+        for _, _, der in pem.unarmor(path.read_bytes(), multiple=True):
+            try:
+                roots.append(x509.Certificate.load(der))
+            except Exception:
+                continue
+    return roots
+
+
 @op("pdf.verify_signatures", accepts={"pdf"})
 def op_verify(ctx: Context):
     """Verify embedded digital signatures: integrity, coverage, signer, trust status."""
@@ -128,7 +143,7 @@ def op_verify(ctx: Context):
         if not sigs:
             return {"signatures": [], "signed": False,
                     "message": "This PDF has no digital signatures (an image of a signature is not a digital signature)."}
-        vc = ValidationContext(allow_fetching=False)
+        vc = ValidationContext(trust_roots=_trust_roots(), allow_fetching=False)
         for s in sigs:
             try:
                 st = validate_pdf_signature(s, vc)

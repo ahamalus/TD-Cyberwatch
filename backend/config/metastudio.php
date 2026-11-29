@@ -62,5 +62,10 @@ return [
         ],
     ],
 
+    'ai' => [
+        // Provider configured directly on the processing service (MS_AI_PROVIDER); Admin → AI providers takes precedence.
+        'processing_default_provider' => env('MS_AI_PROVIDER', 'none'),
+    ],
+
     'frontend_url' => env('FRONTEND_URL', env('APP_URL')),
 ];

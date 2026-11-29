@@ -14,7 +14,9 @@ class AiProviderService
 
     public function isConfigured(): bool
     {
-        return $this->active() !== null || (env('MS_AI_PROVIDER') && env('MS_AI_PROVIDER') !== 'none');
+        $fallback = (string) config('metastudio.ai.processing_default_provider', 'none');
+
+        return $this->active() !== null || ($fallback !== '' && $fallback !== 'none');
     }
 
     /** Transient worker params (prefixed with _) — added at dispatch time, never persisted. */
