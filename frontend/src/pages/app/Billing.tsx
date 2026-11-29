@@ -13,6 +13,19 @@ import { PlanCard, SegmentedControl, planCurrencies, type Interval } from '../..
 
 const PACKS = ['100', '500', '2000']
 
+interface Quote {
+  type: 'new' | 'upgrade' | 'downgrade'
+  plan: string
+  interval: string
+  currency: string
+  price_minor: number
+  proration_credit_minor: number
+  tax_minor: number
+  tax_rate?: number
+  total_minor: number
+  effective_at: string
+}
+
 function defaultGateway(gateways: string[], currency: string) {
   if (currency === 'NGN' && gateways.includes('paystack')) return 'paystack'
   if (currency !== 'NGN' && gateways.includes('stripe')) return 'stripe'
@@ -38,12 +51,33 @@ export default function Billing() {
   const b = billing.data
   const currentSlug = (b?.plan as Plan | null)?.slug
 
+  const [pending, setPending] = useState<{ plan: Plan; quote: Quote } | null>(null)
+  // Step 1: price the change (proration credit, tax, or a scheduled downgrade) and ask for confirmation.
   const checkout = async (plan: Plan) => {
     setBusy(plan.slug)
     try {
-      const res = await api.post<{ redirect_url?: string; activated?: boolean }>('/billing/checkout', { plan: plan.slug, interval, gateway, currency })
+      const { data } = await api.get<{ data: Quote }>('/billing/quote', { plan: plan.slug, interval, currency })
+      setPending({ plan, quote: data })
+    } catch (e) {
+      toast.error('Could not price this plan', toApiError(e).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+  // Step 2: confirmed — start checkout, activate, or schedule the downgrade.
+  const confirmCheckout = async () => {
+    if (!pending) return
+    const { plan } = pending
+    setBusy('confirm')
+    try {
+      const res = await api.post<{ redirect_url?: string; activated?: boolean; scheduled?: boolean; effective_at?: string }>('/billing/checkout', { plan: plan.slug, interval, gateway, currency })
       if (res.redirect_url) window.location.assign(res.redirect_url)
-      else if (res.activated) {
+      else if (res.scheduled) {
+        toast.success(`Change to ${plan.name} scheduled`, `Takes effect on ${formatDate(res.effective_at ?? null, false)}`)
+        setPending(null)
+        await qc.invalidateQueries({ queryKey: ['billing'] })
+      } else if (res.activated) {
+        setPending(null)
         toast.success(`${plan.name} plan activated`)
         await Promise.all([fetchMe(), qc.invalidateQueries({ queryKey: ['billing'] }), qc.invalidateQueries({ queryKey: ['tools'] })])
       }
@@ -99,6 +133,11 @@ export default function Billing() {
                     {b.subscription.interval && <Badge>{b.subscription.interval}</Badge>}
                     {b.subscription.gateway && <Badge>{b.subscription.gateway}</Badge>}
                   </p>
+                  {b.subscription.scheduled_plan && (
+                    <p className="rounded-lg bg-primary-soft px-3 py-2 text-sm">
+                      Scheduled change to <strong>{humanize(b.subscription.scheduled_plan)}</strong> on {formatDate(b.subscription.current_period_end ?? null, false)}.
+                    </p>
+                  )}
                   {b.subscription.current_period_end && (
                     <p className="text-muted">
                       {b.subscription.cancel_at_period_end ? 'Ends' : 'Renews'} on {formatDate(b.subscription.current_period_end, false)}
@@ -181,7 +220,7 @@ export default function Billing() {
                           Contact sales
                         </Button>
                       ) : (
-                        <Button className="w-full" loading={busy === p.slug} disabled={!gateway && (p.price_monthly ?? 0) > 0} onClick={() => checkout(p)}>
+                        <Button className="w-full" loading={busy === p.slug} disabled={!gateway && (p.price_monthly ?? 0) > 0 && !((b?.plan as Plan | null) && p.tier < ((b?.plan as Plan).tier ?? 0))} onClick={() => checkout(p)}>
                           {(p.tier ?? 0) > ((b?.plan as Plan | null)?.tier ?? 0) ? 'Upgrade' : 'Switch'} to {p.name}
                         </Button>
                       )
@@ -238,6 +277,37 @@ export default function Billing() {
         </Card>
       </div>
 
+      <Modal
+        open={!!pending}
+        onClose={() => setPending(null)}
+        title={pending ? `${pending.quote.type === 'downgrade' ? 'Schedule change to' : 'Confirm'} ${pending.plan.name}` : ''}
+        description={pending?.quote.type === 'downgrade' ? 'Downgrades take effect at the end of your current paid period. You keep your current plan until then; no refund is issued.' : undefined}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setPending(null)}>Back</Button>
+            <Button loading={busy === 'confirm'} onClick={confirmCheckout}>
+              {pending?.quote.type === 'downgrade' ? 'Schedule change' : pending && pending.quote.total_minor > 0 ? 'Continue to payment' : 'Activate'}
+            </Button>
+          </>
+        }
+      >
+        {pending && pending.quote.type !== 'downgrade' && (
+          <dl className="space-y-2 text-sm">
+            <div className="flex justify-between"><dt>{pending.plan.name} ({pending.quote.interval})</dt><dd>{formatMoney(pending.quote.price_minor / 100, pending.quote.currency)}</dd></div>
+            {pending.quote.proration_credit_minor > 0 && (
+              <div className="flex justify-between text-success"><dt>Credit for unused time on current plan</dt><dd>−{formatMoney(pending.quote.proration_credit_minor / 100, pending.quote.currency)}</dd></div>
+            )}
+            {pending.quote.tax_minor > 0 && (
+              <div className="flex justify-between"><dt>Tax ({pending.quote.tax_rate}%)</dt><dd>{formatMoney(pending.quote.tax_minor / 100, pending.quote.currency)}</dd></div>
+            )}
+            <div className="flex justify-between border-t border-border pt-2 font-semibold"><dt>Due today</dt><dd>{formatMoney(pending.quote.total_minor / 100, pending.quote.currency)}</dd></div>
+            {pending.quote.proration_credit_minor > 0 && <p className="text-xs text-muted">Your new billing period starts today.</p>}
+          </dl>
+        )}
+        {pending?.quote.type === 'downgrade' && (
+          <p className="text-sm">Effective on <strong>{formatDate(pending.quote.effective_at, false)}</strong>.</p>
+        )}
+      </Modal>
       <Modal
         open={confirmCancel}
         onClose={() => setConfirmCancel(false)}

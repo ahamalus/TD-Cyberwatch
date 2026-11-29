@@ -54,6 +54,12 @@ return [
             '500' => ['credits' => 500, 'prices' => ['USD' => 2000, 'NGN' => 3000000]],
             '2000' => ['credits' => 2000, 'prices' => ['USD' => 6500, 'NGN' => 9750000]],
         ],
+        // Tax rates by currency, e.g. TAX_RATES="NGN:7.5,GBP:20" (percent). Empty = no tax added. Confirm rates with your tax adviser.
+        'tax_rates' => collect(explode(',', (string) env('TAX_RATES', '')))->filter()->mapWithKeys(function ($pair) {
+            [$cur, $rate] = array_pad(explode(':', trim($pair)), 2, 0);
+
+            return [strtoupper(trim($cur)) => (float) $rate];
+        })->all(),
         'invoice_prefix' => env('INVOICE_PREFIX', 'TDMS'),
         'company' => [
             'name' => env('BILLING_COMPANY_NAME', 'TrustData'),

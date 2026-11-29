@@ -124,6 +124,7 @@ Route::prefix('v1')->group(function () {
 
         Route::get('billing', [BillingController::class, 'show']);
         Route::post('billing/checkout', [BillingController::class, 'checkout'])->middleware('throttle:10,1');
+        Route::get('billing/quote', [BillingController::class, 'quote']);
         Route::post('billing/credits', [BillingController::class, 'credits'])->middleware('throttle:10,1');
         Route::post('billing/cancel', [BillingController::class, 'cancel']);
         Route::post('billing/resume', [BillingController::class, 'resume']);

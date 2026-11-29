@@ -149,7 +149,8 @@ organisations: [{uuid, name, role}], is_admin }`
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/billing` | `{ plan, subscription, credits_balance, invoices: [...], payments: [...], gateways: ["paystack","stripe"] }` |
-| POST | `/billing/checkout` | `{ plan, interval: monthly|yearly, gateway, currency }` → `{ redirect_url }` (or `{ activated: true }` for free) |
+| GET | `/billing/quote` | `?plan&interval&currency` → `{ data: { type: new|upgrade|downgrade, price_minor, proration_credit_minor, tax_minor, tax_rate, total_minor, effective_at } }` |
+| POST | `/billing/checkout` | `{ plan, interval: monthly|yearly, gateway?, currency }` → `{ redirect_url, quote }`, `{ activated: true }` (nothing due) or `{ scheduled: true, effective_at }` (downgrade at period end). `gateway` is required only when a payment is due. |
 | POST | `/billing/credits` | `{ pack: "100|500|2000", gateway, currency }` → `{ redirect_url }` |
 | POST | `/billing/cancel`, `/billing/resume` | cancel at period end / undo |
 | GET | `/billing/invoices/{uuid}` | invoice PDF stream |

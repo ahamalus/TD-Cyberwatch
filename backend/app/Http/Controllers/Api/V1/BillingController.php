@@ -24,7 +24,9 @@ class BillingController extends Controller
         return response()->json([
             'plan' => Present::plan($plans->planFor($u)),
             'subscription' => $sub ? ['uuid' => $sub->uuid, 'status' => $sub->status, 'interval' => $sub->interval, 'gateway' => $sub->gateway,
-                'current_period_end' => $sub->current_period_end, 'cancel_at_period_end' => $sub->cancel_at_period_end] : null,
+                'current_period_end' => $sub->current_period_end, 'cancel_at_period_end' => $sub->cancel_at_period_end,
+                'scheduled_plan' => $sub->scheduledPlan?->slug, 'scheduled_interval' => $sub->scheduled_interval] : null,
+            'tax_rates' => config('metastudio.billing.tax_rates'),
             'credits_balance' => $credits->balance($u),
             'invoices' => Invoice::where('user_id', $u->id)->latest('id')->limit(50)->get(['uuid', 'number', 'total_minor', 'currency', 'status', 'issued_at'])
                 ->map(fn ($i) => ['uuid' => $i->uuid, 'number' => $i->number, 'total' => $i->total_minor / 100, 'currency' => $i->currency, 'status' => $i->status, 'issued_at' => $i->issued_at]),
@@ -40,10 +42,17 @@ class BillingController extends Controller
     public function checkout(Request $request, BillingService $billing)
     {
         $data = $request->validate(['plan' => ['required', 'exists:plans,slug'], 'interval' => ['required', 'in:monthly,yearly'],
-            'gateway' => ['required_unless:plan,free', 'nullable', 'in:paystack,stripe'], 'currency' => ['required_unless:plan,free', 'nullable', 'string', 'size:3']]);
+            'gateway' => ['nullable', 'in:paystack,stripe'], 'currency' => ['nullable', 'string', 'size:3']]); // gateway only needed when a payment is due
 
         return response()->json($billing->startSubscription($request->user(), Plan::where('slug', $data['plan'])->first(), $data['interval'],
             $data['gateway'] ?? '', strtoupper($data['currency'] ?? 'USD')));
+    }
+
+    public function quote(Request $request, BillingService $billing)
+    {
+        $d = $request->validate(['plan' => ['required', 'exists:plans,slug'], 'interval' => ['required', 'in:monthly,yearly'], 'currency' => ['required', 'size:3']]);
+
+        return response()->json(['data' => $billing->quote($request->user(), Plan::where('slug', $d['plan'])->first(), $d['interval'], strtoupper($d['currency']))]);
     }
 
     public function credits(Request $request, BillingService $billing)

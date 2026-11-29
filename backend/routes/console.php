@@ -34,7 +34,19 @@ Artisan::command('metastudio:process-account-deletions', function (FileIngestSer
     });
 })->purpose('Anonymise and delete accounts after the grace period');
 
-Artisan::command('metastudio:expire-subscriptions', function () {
+Artisan::command('metastudio:expire-subscriptions', function (\App\Services\Billing\BillingService $billing) {
+    // Scheduled downgrades whose period has ended
+    Subscription::with('scheduledPlan', 'user')->whereNotNull('scheduled_plan_id')->whereIn('status', ['active', 'past_due'])
+        ->where('current_period_end', '<', now())->get()->each(function (Subscription $s) use ($billing) {
+            $target = $s->scheduledPlan;
+            if ($target->slug === 'free') {
+                $billing->activate($s->user, $target, 'monthly', null, null, null);
+                $s->user->notify(new \App\Notifications\BillingAlert('downgraded', $target->name));
+            } else {
+                $s->update(['status' => 'expired', 'scheduled_plan_id' => null]);
+                $s->user->notify(new \App\Notifications\BillingAlert('downgrade_needs_checkout', $target->name));
+            }
+        });
     $n = Subscription::whereIn('status', ['active', 'past_due'])->whereNotNull('current_period_end')
         ->where('current_period_end', '<', now()->subDays(3))
         ->where(fn ($q) => $q->where('cancel_at_period_end', true)->orWhereNull('gateway_subscription_id')->orWhere('status', 'past_due'))

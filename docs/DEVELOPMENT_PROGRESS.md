@@ -61,6 +61,12 @@ refactor (single pipeline). Tests: `ChunkedUploadTest` (2 tests: out-of-order + 
 SHA-256 equality; plan limit, cross-user isolation, executable rejected after assembly). Browser: 67 MB PDF uploaded as
 14 chunks through the UI, stored SHA-256 identical to source, analysis job completed.
 
+## Session 2 (cont.) — billing changes
+Migration `add_scheduled_change_to_subscriptions`; `BillingService::quote()`, proration, tax, scheduled downgrades,
+`BillingAlert` notification, `GET /billing/quote`, billing UI confirm dialog. Tests: `BillingChangeTest` 7/7. Browser:
+downgrade Business → Starter scheduled through the UI with confirmation and notice. Bugs found by the browser test and
+fixed: plan buttons disabled for downgrades without a gateway; checkout validation required a gateway for no-charge changes.
+
 ### Next tasks
 1. Run CI on GitHub (image builds, MySQL suite) and fix anything environment-specific.
 2. Configure an AI provider key in staging and run the AI tools live; configure Paystack/Stripe test keys and run checkout.

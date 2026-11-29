@@ -37,9 +37,13 @@ Honest record of what is limited, approximate, dependent on third parties, or no
 * **Comparison** of PDFs/Office files is text/structure-based, not visual pixel diff (image comparison is pixel-based).
 * **AI**: requires a configured provider; documents above 400 000 characters are rejected rather than truncated;
   outputs can contain errors — UI labels them and cites pages.
-* **Invoices** are printable HTML (browser "Save as PDF"), not server-generated PDF files; no tax computation (tax = 0).
+* **Invoices** are printable HTML (browser "Save as PDF"), not server-generated PDF files.
+* **Tax** is a flat per-currency rate (`TAX_RATES`, e.g. `NGN:7.5`); no per-region rules, tax IDs or reverse charge.
+  Rates are a business/legal decision — confirm with a tax adviser before enabling.
 * **Recurring billing** is gateway-managed only when plan codes (`gateway_plan_codes`) are configured; otherwise each
-  checkout buys one period and renewal is manual. Upgrades/downgrades are immediate without proration.
+  checkout buys one period and renewal is manual. Prorated upgrades are charged as a one-off payment (not via the
+  gateway's recurring plan). Prorated credit applies only when the new plan is bought in the same currency.
+  Downgrades are not refunded; they take effect at the end of the paid period (paid downgrades then require checkout).
 * **Storage** is a shared POSIX volume; native S3 object storage with presigned URLs is on the roadmap.
 * **Real-time updates** use polling (~1 s), not SSE/WebSockets.
 * **Workspaces**: organisation-level sharing is implemented; per-workspace membership tables exist but the UI/API

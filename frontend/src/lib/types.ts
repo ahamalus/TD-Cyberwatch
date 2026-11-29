@@ -310,6 +310,8 @@ export interface BillingData {
     interval?: string
     current_period_end?: string | null
     cancel_at_period_end?: boolean
+    scheduled_plan?: string | null
+    scheduled_interval?: string | null
     gateway?: string
     currency?: string
   } | null

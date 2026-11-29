@@ -29,6 +29,11 @@ class Subscription extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function scheduledPlan(): BelongsTo
+    {
+        return $this->belongsTo(Plan::class, "scheduled_plan_id");
+    }
+
     public function isActive(): bool
     {
         return in_array($this->status, ["active", "trialing", "past_due"], true)

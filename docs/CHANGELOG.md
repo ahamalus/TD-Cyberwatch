@@ -6,7 +6,11 @@
   plan limit checked before any bytes are accepted, assembled files go through the identical ingest/security pipeline;
   stale sessions purged hourly. The SPA uses it automatically for files > 20 MB with per-chunk retry.
 - Browser E2E flows (`tests/e2e`) for editors, batch and the signature workflow.
+- Billing: quote endpoint; prorated upgrades with invoice credit line; configurable per-currency tax (`TAX_RATES`);
+  downgrades scheduled for period end (applied by `metastudio:expire-subscriptions`); dunning/lifecycle emails and
+  in-app notices (`BillingAlert`); billing page confirmation dialog with breakdown and scheduled-change notice.
 ### Fixed
+- Downgrades were blocked when no payment gateway was configured (UI and validation).
 - Signature detail page crashed on object-valued audit details; job steps marked `done` now render as complete.
 
 ## [0.1.0] — 2026-11-29 — Foundation release
