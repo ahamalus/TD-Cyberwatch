@@ -21,6 +21,13 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         request.state.request_id = request.headers.get("x-request-id", "")[:64] or uuid.uuid4().hex
         started = time.monotonic()
+        # Integration keys set in Admin > Configuration (re-read at most every 30 s, off the event loop).
+        from starlette.concurrency import run_in_threadpool
+
+        from app.services import integrations
+
+        if time.monotonic() - integrations._last_refresh >= integrations.REFRESH_SECONDS:
+            await run_in_threadpool(integrations.refresh_if_due)
         response = await call_next(request)
         settings = get_settings()
         response.headers["X-Request-ID"] = request.state.request_id

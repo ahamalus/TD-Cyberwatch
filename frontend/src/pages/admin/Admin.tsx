@@ -11,6 +11,7 @@ import {
   Modal,
   MultiSelect,
   NumberInput,
+  PasswordInput,
   Select,
   SimpleGrid,
   Stack,
@@ -709,6 +710,81 @@ export function AuditAdminPage() {
 
 // ---------------------------------------------------------------- configuration
 
+type IntegrationField = { name: string; label: string; secret: boolean; required: boolean; kind: "text" | "int" | "bool"; set_here: boolean; hint?: string | null; set_in_env?: boolean; value?: string | number | boolean | null };
+type Integration = { name: string; label: string; purpose: string; source: "platform" | "env" | "not_set"; verified?: string | null; verified_at?: string | null; updated_by?: string | null; updated_at?: string | null; bot?: string | null; fields: IntegrationField[] };
+
+const SOURCE_BADGE: Record<Integration["source"], [string, string]> = {
+  platform: ["Configured here", "secure"],
+  env: ["From server .env", "gray"],
+  not_set: ["Not set", "amber"],
+};
+
+/** One integration: keys are tested with the provider before they are saved, stored encrypted and never shown back. */
+export function IntegrationCard({ item, onChanged }: { item: Integration; onChanged: () => void }) {
+  const initial = () => Object.fromEntries(item.fields.map((f) => [f.name, f.secret ? "" : f.value ?? (f.kind === "bool" ? false : "")]));
+  const [values, setValues] = useState<Record<string, string | number | boolean>>(initial);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const save = useMutation({
+    mutationFn: () => api.put<{ confirmed: string }>(`/admin/integrations/${item.name}`, { values }),
+    onSuccess: (r) => { setResult({ ok: true, message: r.confirmed }); setValues((v) => ({ ...v, ...Object.fromEntries(item.fields.filter((f) => f.secret).map((f) => [f.name, ""])) })); onChanged(); },
+    onError: (e) => setResult({ ok: false, message: errorMessage(e) }),
+  });
+  const remove = useMutation({ mutationFn: () => api.del(`/admin/integrations/${item.name}`), onSuccess: () => { setResult(null); onChanged(); }, onError });
+  const [label, color] = SOURCE_BADGE[item.source];
+  return (
+    <Card p="sm" shadow="none" withBorder>
+      <Group justify="space-between" mb={4}>
+        <Text fw={600}>{item.label}</Text>
+        <Badge color={color} variant="light">{label}</Badge>
+      </Group>
+      <Text size="xs" c="dimmed" mb="xs">{item.purpose}</Text>
+      {item.source === "platform" && (
+        <Text size="xs" mb="xs">
+          {item.verified ? `${item.verified}. ` : ""}
+          {item.verified_at ? `Tested ${fmtRelative(item.verified_at)}` : ""}
+          {item.updated_by ? ` by ${item.updated_by}` : ""}
+          {item.bot ? ` · bot @${item.bot}` : ""}
+        </Text>
+      )}
+      <form onSubmit={(e) => { e.preventDefault(); setResult(null); save.mutate(); }}>
+        <Stack gap="xs">
+          {item.fields.map((f) => {
+            const id = `${item.name}-${f.name}`;
+            if (f.kind === "bool") return <Switch key={f.name} id={id} label={f.label} checked={!!values[f.name]} onChange={(e) => setValues({ ...values, [f.name]: e.currentTarget.checked })} />;
+            if (f.secret) {
+              const kept = f.hint ? `Saved (${f.hint}); leave empty to keep` : f.set_in_env ? "Set in server .env; enter a value to override" : "Not set";
+              return <PasswordInput key={f.name} id={id} label={f.label} withAsterisk={f.required && !f.hint && !f.set_in_env} placeholder={kept} autoComplete="new-password" value={String(values[f.name] ?? "")} onChange={(e) => setValues({ ...values, [f.name]: e.currentTarget.value })} />;
+            }
+            if (f.kind === "int") return <NumberInput key={f.name} id={id} label={f.label} value={values[f.name] === "" ? "" : Number(values[f.name])} onChange={(v) => setValues({ ...values, [f.name]: v })} />;
+            return <TextInput key={f.name} id={id} label={f.label} withAsterisk={f.required} value={String(values[f.name] ?? "")} onChange={(e) => setValues({ ...values, [f.name]: e.currentTarget.value })} />;
+          })}
+          {result && <Alert color={result.ok ? "secure" : "threat"}>{result.message}</Alert>}
+          <Group gap="xs">
+            <Button type="submit" size="xs" loading={save.isPending}>Save and test</Button>
+            {item.source === "platform" && (
+              <ConfirmButton size="xs" variant="subtle" color="threat" title={`Remove the ${item.label} settings saved here?`} message="CyberWatch goes back to the value in the server .env file (if any). This is recorded in the audit trail." onConfirm={() => remove.mutateAsync()}>Remove (use .env)</ConfirmButton>
+            )}
+          </Group>
+        </Stack>
+      </form>
+    </Card>
+  );
+}
+
+export function IntegrationsSection() {
+  const q = useQuery({ queryKey: ["admin-integrations"], queryFn: () => api.get<{ items: Integration[]; refresh_seconds: number }>("/admin/integrations"), retry: false });
+  if (q.error) return <ErrorState error={q.error} />;
+  return (
+    <Section title="Integrations and API keys" description={`Keys are tested with the provider before they are accepted, stored encrypted and never shown again (only the last characters). Values saved here take precedence over the server .env and reach all services within ${q.data?.refresh_seconds ?? 30} seconds. Every change is audited.`}>
+      {q.isLoading ? <LoadingBlock /> : (
+        <SimpleGrid cols={{ base: 1, md: 2, xl: 3 }}>
+          {q.data?.items.map((i) => <IntegrationCard key={`${i.name}-${i.updated_at ?? ""}`} item={i} onChanged={() => q.refetch()} />)}
+        </SimpleGrid>
+      )}
+    </Section>
+  );
+}
+
 export function ConfigurationPage() {
   const q = useQuery({ queryKey: ["admin-settings"], queryFn: () => api.get<{ editable: Record<string, { description: string; value: unknown; updated_at?: string }>; environment: Record<string, unknown> }>("/admin/settings"), retry: false });
   const [edit, setEdit] = useState<{ key: string; value: string } | null>(null);
@@ -717,6 +793,7 @@ export function ConfigurationPage() {
   return (
     <>
       <PageHeader title="Platform configuration" description="Environment settings are read-only here (set through protected deployment configuration). Editable settings are audited." />
+      <Box mb="md"><IntegrationsSection /></Box>
       <SimpleGrid cols={{ base: 1, lg: 2 }}>
         <Section title="Deployment settings (read-only)">{q.data && <KeyValue items={Object.entries(q.data.environment).map(([k, v]) => [humanize(k), <Code key={k}>{JSON.stringify(v)}</Code>])} />}</Section>
         <Section title="Editable settings">

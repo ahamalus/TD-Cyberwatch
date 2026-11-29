@@ -4,6 +4,21 @@ How to update: `sudo bash /opt/cyberwatch/deploy/scripts/update.sh` (backup, pul
 see DEPLOYMENT.md section 6). Roll back with `--rollback` (refused across database migrations: restore the backup
 taken by the update instead).
 
+## Integration keys in Admin > Configuration - 2026-11-30
+
+**Database migrations: none** (uses the existing platform settings table). Rollback with `update.sh --rollback` is
+safe; keys saved in the admin page are then ignored and the `.env` values apply again.
+
+- Platform admins can enter the SMTP, WhatsApp, Paystack, Wordfence, NVD and Telegram keys in Admin > Configuration >
+  Integrations. Each is tested with the provider before it is accepted, stored encrypted, shown only as its last
+  four characters, audited, and applied to all services within 30 seconds without a restart. `.env` stays the
+  fallback; nothing needs to change in `.env` for this update.
+- Telegram: entering the bot token is enough (bot name, webhook secret and webhook registration are automatic).
+
+After the update: open Admin > Configuration; each integration shows "From server .env", "Configured here" or "Not
+set". To move a key out of `.env`, save it on the page (it is tested), then optionally delete the line from `.env`
+at the next maintenance window.
+
 ## Hardening and release tooling (Phases 9-10) - 2026-11-30
 
 **Database migrations: none.** Rollback with `update.sh --rollback` is safe.

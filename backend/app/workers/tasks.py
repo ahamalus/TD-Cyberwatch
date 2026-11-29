@@ -7,7 +7,7 @@ import socket
 import threading
 
 import redis
-from celery.signals import worker_ready, worker_shutdown
+from celery.signals import task_prerun, worker_ready, worker_shutdown
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.config import get_settings
@@ -52,6 +52,14 @@ def _start_heartbeat(sender=None, **_: object) -> None:
     queues = sorted(q.name for q in sender.app.amqp.queues.consume_from.values()) if sender else []
     name = sender.hostname if sender else jobs.worker_name()
     threading.Thread(target=_beat_loop, args=(name, queues), daemon=True).start()
+
+
+@task_prerun.connect
+def _integration_keys(**_: object) -> None:
+    """Integration keys set in Admin > Configuration (re-read at most every 30 s)."""
+    from app.services import integrations
+
+    integrations.refresh_if_due()
 
 
 @worker_shutdown.connect

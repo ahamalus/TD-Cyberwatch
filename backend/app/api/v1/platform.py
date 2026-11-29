@@ -628,6 +628,60 @@ def put_setting(key: str, body: SettingIn, pc: PlatformContext = Depends(require
     return {"key": key, "value": row.value}
 
 
+# ---------------------------------------------------------------- integration keys
+
+
+@admin.get("/integrations")
+def list_integrations(pc: PlatformContext = Depends(require_platform(P.PLATFORM_CONFIG_MANAGE))) -> dict:
+    """Integration keys and where each comes from (platform configuration or .env). Secrets are never returned:
+    only their last four characters."""
+    from app.services import integrations
+
+    return {"items": integrations.overview(pc.db), "refresh_seconds": integrations.REFRESH_SECONDS}
+
+
+class IntegrationIn(BaseModel):
+    values: dict[str, str | int | bool | None] = Field(default_factory=dict)
+
+
+@admin.put("/integrations/{name}")
+def save_integration(name: str, body: IntegrationIn,
+                     pc: PlatformContext = Depends(require_platform(P.PLATFORM_CONFIG_MANAGE))) -> dict:
+    """Test the values with the provider; only accepted values are saved (encrypted)."""
+    from app.core.ratelimit import get_limiter
+    from app.services import integrations
+
+    get_limiter().hit(f"integration-save:{pc.principal.user.id}", 20, 3600)
+    try:
+        result = integrations.save(pc.db, name, body.values, pc.principal.user.id)
+    except integrations.IntegrationError as exc:
+        pc.db.rollback()
+        audit.record(pc.db, "admin.integration_rejected", actor=pc.actor(), target_type="integration", target_id=name,
+                     outcome="failure", details={"reason": exc.message})
+        pc.db.commit()
+        if exc.code == "not_found":
+            raise NotFound(exc.message) from exc
+        raise ValidationFailed(exc.message, code="integration_rejected") from exc
+    audit.record(pc.db, "admin.integration_updated", actor=pc.actor(), target_type="integration", target_id=name,
+                 details={"fields": result["fields_changed"], "confirmed": result["confirmed"]})
+    pc.db.commit()
+    return {"confirmed": result["confirmed"],
+            "item": next(i for i in integrations.overview(pc.db) if i["name"] == name)}
+
+
+@admin.delete("/integrations/{name}")
+def remove_integration(name: str, pc: PlatformContext = Depends(require_platform(P.PLATFORM_CONFIG_MANAGE))) -> dict:
+    """Forget the platform-configured values; the .env values (if any) apply again."""
+    from app.services import integrations
+
+    if name not in integrations.INTEGRATIONS:
+        raise NotFound("Unknown integration.")
+    integrations.remove(pc.db, name)
+    audit.record(pc.db, "admin.integration_removed", actor=pc.actor(), target_type="integration", target_id=name)
+    pc.db.commit()
+    return {"item": next(i for i in integrations.overview(pc.db) if i["name"] == name)}
+
+
 @admin.get("/health")
 def admin_health(pc: PlatformContext = Depends(require_platform(P.PLATFORM_HEALTH_READ))) -> dict:
     return system_health(pc.db)

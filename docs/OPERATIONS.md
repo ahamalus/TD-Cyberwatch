@@ -426,9 +426,23 @@ the VM to shut down cleanly and start automatically with the host:
 4. Any remediation (file removal, password resets on hosting) requires recorded customer approval on the ticket and is performed by the customer or authorised staff outside CyberWatch.
 5. After remediation, run a scan; approve a new baseline only when all changes are explained.
 
+## Integration keys (Admin > Configuration)
+Platform admins set the SMTP, WhatsApp, Paystack, Wordfence, NVD and Telegram keys in **Admin > Configuration >
+Integrations** instead of editing `.env`:
+- **Save and test** sends the values to the provider first (Wordfence feed, NVD lookup, Telegram `getMe`, WhatsApp
+  phone number, SMTP login, Paystack balance). A rejected key is not saved; the reason is shown and audited.
+- Secrets are encrypted with `CW_CREDENTIAL_KEYS` (not hashed: CyberWatch must send them to the provider) and never
+  shown again, only their last four characters. Leave a secret field empty to keep the saved value.
+- Saved values take precedence over `.env` and reach the API, workers and scheduler within 30 seconds, no restart.
+  **Remove (use .env)** goes back to the `.env` value.
+- Telegram needs only the bot token: the bot name is read from Telegram, a webhook secret is generated and the
+  webhook is registered automatically (no `telegram-setup` needed).
+- Database/Redis passwords, `CW_SECRET_KEY`, `CW_CREDENTIAL_KEYS` and the public URL stay in `.env`.
+- Every save, rejection and removal is in the audit trail (`admin.integration_*`, never the key itself).
+
 ## Credential key rotation
 1. `python -m app.cli generate-key k2`; set `CW_CREDENTIAL_KEYS=k2:<new>,k1:<old>`; restart all backend services.
-2. `python -m app.cli rotate-credentials` (re-encrypts hosting credentials, MFA secrets, payment authorizations).
+2. `python -m app.cli rotate-credentials` (re-encrypts hosting credentials, MFA secrets, payment authorizations and integration keys saved in Admin > Configuration).
 3. After a verified backup, remove `k1` from the list and restart.
 
 ## Retention

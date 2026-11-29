@@ -41,6 +41,15 @@ moves a file outside the web root only into a real `.cyberwatch-quarantine` fold
 which could point back into the website), renamed `*.quarantined` and read-only; otherwise it removes the file.
 Remediation plans run the same single-action safeguards step by step.
 
+## Integration keys
+
+Provider keys (SMTP, WhatsApp, Paystack, Wordfence, NVD, Telegram) can be managed by platform admins only
+(`platform_config_manage`) in Admin > Configuration. A key is tested with the provider before it is stored; it is
+encrypted with AES-GCM under `CW_CREDENTIAL_KEYS` with the integration and field bound as associated data, never
+returned to the browser (last four characters only), never written to logs or the audit trail, re-encrypted by
+`rotate-credentials`, and saves are rate limited (20/hour per admin). The keys that protect everything else (database,
+Redis, `CW_SECRET_KEY`, `CW_CREDENTIAL_KEYS`) stay in the server `.env`.
+
 ## Security intelligence (Phases 2-8)
 
 - **Untrusted inputs**: scanned PHP is analysed as text only (comments stripped by a linear scanner, all patterns

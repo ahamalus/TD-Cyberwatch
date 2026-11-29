@@ -98,6 +98,9 @@ def cmd_rotate_credentials() -> None:
                 new = vault.encrypt(vault.decrypt(blob, aad), aad)
                 sub.auth_key_id, sub.auth_nonce, sub.auth_ciphertext = new.key_id, new.nonce, new.ciphertext
                 n += 1
+        from app.services import integrations
+
+        n += integrations.rotate(db)  # integration keys set in Admin > Configuration
         audit.record(db, "admin.credentials_reencrypted", details={"count": n, "key_id": vault.primary_key_id})
         db.commit()
     print(f"Re-encrypted {n} secret(s) with key {vault.primary_key_id}.")
@@ -507,6 +510,10 @@ def main(argv: list[str]) -> None:
         print(__doc__)
         return
     cmd, args = argv[0], argv[1:]
+    if cmd not in ("seed", "ensure-app-role", "generate-key"):
+        from app.services import integrations
+
+        integrations.refresh_if_due(force=True)  # integration keys set in Admin > Configuration
     if cmd == "seed":
         cmd_seed(force="--force" in args)
     elif cmd == "create-admin" and len(args) >= 2:
