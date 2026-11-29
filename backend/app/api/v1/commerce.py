@@ -188,6 +188,9 @@ def create_report(body: ReportIn, ctx: TenantContext = Depends(require(P.REPORTS
                   db: Session = Depends(get_db)) -> dict:
     if body.report_type not in reports.REPORT_TYPES:
         raise ValidationFailed("Unknown report type.")
+    from app.core.ratelimit import get_limiter
+
+    get_limiter().hit(f"report:{ctx.tenant_id}", 20, 3600)  # generated synchronously
     if not entitlements.effective(db, ctx.tenant_id).get("reports", False):
         raise ValidationFailed("Report generation is not included in your plan.", code="plan_feature_unavailable")
     if body.website_id and not db.execute(select(Website.id).where(Website.id == body.website_id,

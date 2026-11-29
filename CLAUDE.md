@@ -26,6 +26,10 @@ Production: https://cyberwatch.trustdata.ng (Hyper-V VM behind Cloudflare Tunnel
   a stale pid may need `rm -f /var/run/postgresql/16-main.pid`).
 - Backend: `cd backend && .venv/bin/ruff check app tests && .venv/bin/python -m pytest -q -p no:warnings`
   (run targeted test files while iterating; the full suite once before committing).
+- Like CI, run the backend suite as the restricted runtime login (RLS enforced) before releases: create a local
+  superuser once (`su postgres -c "psql -c \"CREATE ROLE cwadmin SUPERUSER LOGIN PASSWORD 'cwadmin-local-only'\""`),
+  then `CW_TEST_ADMIN_DATABASE_URL=postgresql+psycopg://cwadmin:cwadmin-local-only@localhost:5432/cyberwatch_test
+  .venv/bin/python -m pytest -q -p no:warnings`.
 - Frontend: `cd frontend && npm run lint && npx vitest run`; browser tests:
   `E2E_PYTHON=/home/user/TD-Cyberwatch/backend/.venv/bin/python npx playwright test --trace off`.
 - Server update (owner runs): `cd /opt/cyberwatch && sudo -u cyberwatch git pull &&
@@ -35,8 +39,9 @@ Production: https://cyberwatch.trustdata.ng (Hyper-V VM behind Cloudflare Tunnel
 Follow `docs/SECURITY_PLATFORM_PLAN.md` phase by phase (Phase 2, vulnerability intelligence in `backend/app/vulnintel`,
 Phase 3, code risk/tiers/persistence in `backend/app/analysis`, and Phase 4, explanations/score/cleaned-vs-secured in
 `backend/app/security`, Phase 5, remediation plans in `backend/app/services/remediation_plans.py`, Phase 6, the Investigation Centre in
-`backend/app/services/investigation_centre.py`, Phase 7, dashboard/profile in `backend/app/security/profile.py`, and Phase 8, explained alerts/Telegram/posture
-report (`backend/app/services/telegram.py`, `notifications.route_event`, `reports._posture`), are done). When changing the code analyser, re-run
+`backend/app/services/investigation_centre.py`, Phase 7, dashboard/profile in `backend/app/security/profile.py`, Phase 8, explained alerts/Telegram/posture
+report (`backend/app/services/telegram.py`, `notifications.route_event`, `reports._posture`), and Phase 9, hardening
+(`tests/test_hardening.py`), are done). New tenant tables need forced RLS (the guard test enforces it). When changing the code analyser, re-run
 it over real WordPress core and popular plugins (clone from GitHub; wordpress.org downloads are blocked in the
 sandbox) and keep genuine code below High. Verified facts: NVD CVE API 2.0
 (`https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=...`; fields `cve.metrics.cvssMetricV31[].cvssData.baseScore/

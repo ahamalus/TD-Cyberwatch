@@ -214,6 +214,9 @@ def add_attestations(
     from app.security.posture import record_safely
 
     w = _website(db, ctx, website_id)
+    from app.core.ratelimit import get_limiter
+
+    get_limiter().hit(f"attest:{w.id}", 20, 3600)
     kinds = sorted(set(body.kinds))
     if not kinds or any(k not in ATTESTATION_KINDS for k in kinds):
         raise ValidationFailed("Choose at least one item from the list.")
@@ -267,6 +270,9 @@ def refresh_vulnerabilities(
     from app.vulnintel.service import dispatch_evaluation
 
     w = _website(db, ctx, website_id)
+    from app.core.ratelimit import get_limiter
+
+    get_limiter().hit(f"vuln-recheck:{w.id}", 10, 3600)
     audit.record(db, "website.vulnerability_check_requested", actor=ctx.actor(), tenant_id=ctx.tenant_id,
                  target_type="website", target_id=w.id)
     db.commit()

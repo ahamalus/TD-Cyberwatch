@@ -651,8 +651,10 @@ def vuln_intel_status(pc: PlatformContext = Depends(require_platform(P.PLATFORM_
 
 @admin.post("/vuln-intel/refresh", status_code=202)
 def vuln_intel_refresh(pc: PlatformContext = Depends(require_platform(P.PLATFORM_CONFIG_MANAGE))) -> Message:
+    from app.core.ratelimit import get_limiter
     from app.vulnintel.service import dispatch_refresh
 
+    get_limiter().hit("vuln-intel-refresh", 5, 3600)
     audit.record(pc.db, "admin.vuln_intel_refresh_requested", actor=pc.actor(), target_type="setting",
                  target_id="vuln_intel")
     pc.db.commit()

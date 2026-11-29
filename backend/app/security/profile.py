@@ -38,6 +38,7 @@ from app.models.incidents import OPEN_STATUSES, SEVERITIES
 from app.security import posture
 
 GRADES = ("A", "B", "C", "D", "F")
+FLEET_RECOMMENDATION_SITES = 10
 PRIORITY = {"urgent": 0, "high": 1, "medium": 2, "low": 3}
 
 
@@ -60,7 +61,9 @@ def latest_scores(db: Session, tenant_id: uuid.UUID) -> dict[uuid.UUID, dict[str
 
 def _site_score(db: Session, w: Website, cached: dict[uuid.UUID, dict[str, Any]]) -> dict[str, Any]:
     c = cached.get(w.id)
-    if c is not None and c["day"] == date.today():
+    # Scores are recorded after every scan and daily; yesterday's record is recent enough for the dashboard (which
+    # refreshes every minute). Websites with no recent record are computed live.
+    if c is not None and c["day"] >= date.today() - timedelta(days=1):
         return c
     r = posture.compute(db, w)
     return {"score": r["score"], "grade": r["grade"], "cleaned": r["cleaned"]["status"],
@@ -93,7 +96,10 @@ def fleet(db: Session, tenant_id: uuid.UUID) -> dict[str, Any]:
     classes = dict(db.execute(select(SoftwareInstall.classification, func.count()).where(
         SoftwareInstall.tenant_id == tenant_id).group_by(SoftwareInstall.classification)).all())
     recs: list[dict[str, Any]] = []
-    for w in websites:
+    by_id = {str(w.id): w for w in websites}
+    # The dashboard refreshes every minute: recommendations only for the weakest websites (where they matter).
+    for s in sites[:FLEET_RECOMMENDATION_SITES]:
+        w = by_id[s["id"]]
         for r in recommendations(db, w, limit=3):
             recs.append(r | {"website_id": str(w.id), "website": w.name})
     recs.sort(key=lambda r: (PRIORITY[r["priority"]], r["website"]))

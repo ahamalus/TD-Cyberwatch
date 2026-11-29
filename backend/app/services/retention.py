@@ -31,6 +31,11 @@ KEEP_RECENT_SNAPSHOTS = 5
 
 
 REMEDIATION_BACKUP_DAYS = 90
+# Security intelligence history (Phases 2-6): long enough for year-on-year trends and audits.
+SCORE_HISTORY_DAYS = 400          # daily security scores
+CLOSED_FINDING_DAYS = 365         # resolved persistence findings, remediated vulnerability findings
+REPLACED_PLAN_DAYS = 180          # remediation plans replaced by a newer plan (cancelled)
+UNUSED_INTEL_DAYS = 30            # cached releases/CVEs no website refers to any more
 
 
 def run_retention(db: Session) -> dict[str, int]:
@@ -56,6 +61,7 @@ def run_retention(db: Session) -> dict[str, int]:
         storage.delete(a.tenant_id, a.backup_key)
         a.backup_key, a.backup_nonce = None, None
         stats["remediation_backups"] += 1
+    stats.update(_security_history(db, now))
     ended = now - timedelta(days=s.ended_session_days)
     stats["sessions"] = db.execute(
         delete(UserSession).where((UserSession.expires_at < ended) | (UserSession.revoked_at < ended))).rowcount or 0
@@ -93,3 +99,43 @@ def run_retention(db: Session) -> dict[str, int]:
                                        Notification.status.in_(["sent", "failed", "suppressed", "unconfigured"]))
         ).rowcount or 0
     return stats
+
+
+def _security_history(db: Session, now) -> dict[str, int]:
+    from sqlalchemy import exists
+
+    from app.models import (
+        ComponentRelease,
+        CveRecord,
+        PersistenceFinding,
+        RemediationPlan,
+        SecurityScore,
+        SoftwareInstall,
+        VulnerabilityFinding,
+    )
+    from app.vulnintel.service import COMPONENT_TYPE
+
+    out = {
+        "security_scores": db.execute(delete(SecurityScore).where(
+            SecurityScore.day < (now - timedelta(days=SCORE_HISTORY_DAYS)).date())).rowcount or 0,
+        "resolved_persistence_findings": db.execute(delete(PersistenceFinding).where(
+            PersistenceFinding.status == "resolved",
+            PersistenceFinding.resolved_at < now - timedelta(days=CLOSED_FINDING_DAYS))).rowcount or 0,
+        "remediated_vulnerability_findings": db.execute(delete(VulnerabilityFinding).where(
+            VulnerabilityFinding.status == "remediated",
+            VulnerabilityFinding.remediated_at < now - timedelta(days=CLOSED_FINDING_DAYS))).rowcount or 0,
+        "replaced_plans": db.execute(delete(RemediationPlan).where(
+            RemediationPlan.status == "cancelled",
+            RemediationPlan.updated_at < now - timedelta(days=REPLACED_PLAN_DAYS))).rowcount or 0,
+    }
+    old = now - timedelta(days=UNUSED_INTEL_DAYS)
+    installed = {(COMPONENT_TYPE.get(p, "plugin"), "wordpress" if p == "wordpress-core" else sl)
+                 for p, sl in db.execute(select(SoftwareInstall.product, SoftwareInstall.slug).distinct()).all()}
+    gone = [r.id for r in db.execute(select(ComponentRelease).where(ComponentRelease.fetched_at < old)).scalars()
+            if (r.component_type, r.slug) not in installed]
+    out["unused_component_releases"] = db.execute(delete(ComponentRelease).where(
+        ComponentRelease.id.in_(gone))).rowcount or 0 if gone else 0
+    out["unused_cve_records"] = db.execute(delete(CveRecord).where(
+        CveRecord.fetched_at < old,
+        ~exists().where(VulnerabilityFinding.cve == CveRecord.cve_id))).rowcount or 0
+    return out

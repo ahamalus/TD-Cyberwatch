@@ -139,6 +139,9 @@ def investigate(case_id: uuid.UUID, ctx: TenantContext = Depends(require(P.INCID
     from app.services import investigation
 
     c = _case(db, ctx, case_id)
+    from app.core.ratelimit import get_limiter
+
+    get_limiter().hit(f"case-investigate:{ctx.tenant_id}", 10, 3600)
     try:
         inv, created = centre.start_investigation(db, c, ctx.user.id)
     except centre.CaseError as exc:

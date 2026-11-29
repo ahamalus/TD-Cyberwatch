@@ -115,6 +115,12 @@ def system_health(db: Session) -> dict[str, Any]:
         alerts.append({"severity": "high", "message": (
             f"YARA rule '{q['rule']}' matched genuine code ({ex['path']} in {ex['release']}) and is quarantined: "
             "its matches are ignored until the rule is fixed.")})
+    alerts += _daily_job_alerts(sched, now)
+    vuln = _vuln_intel_health(db)
+    alerts += vuln.pop("alerts")
+    if s.telegram_bot_token and not s.telegram_webhook_secret:
+        alerts.append({"severity": "medium", "message": "Telegram bot token is set but CW_TELEGRAM_WEBHOOK_SECRET is "
+                                                        "not: people cannot connect their Telegram."})
     if not scanner["ok"]:
         alerts.append({"severity": "high", "message": f"Malware scanner unavailable: {scanner.get('error')}"})
     elif (scanner.get("db_age_hours") or 0) > 72:
@@ -126,6 +132,7 @@ def system_health(db: Session) -> dict[str, Any]:
         "redis": redis_h,
         "workers": workers,
         "scheduler": {"ok": scheduler_ok, "tasks": sched},
+        "vulnerability_intelligence": vuln,
         "jobs_24h": jobs_24h,
         "stale_running_jobs": stale,
         "avg_queue_latency_seconds": round(float(latency), 1) if latency is not None else None,
@@ -149,3 +156,32 @@ def _process_resources() -> dict[str, Any]:
         return {"api_max_rss_mb": round(ru.ru_maxrss / 1024, 1), "load_avg": [round(x, 2) for x in load]}
     except (ImportError, OSError):
         return {}
+
+
+# Daily jobs and how late they may be before an alert (the catch-up task re-runs them after 26 h).
+DAILY_JOBS = {"retention_cleanup": "data retention", "audit_anchor": "audit anchor", "rules_selftest": "YARA self-test",
+              "vuln_intel_refresh": "vulnerability intelligence refresh", "security_scores": "daily security scores"}
+DAILY_JOB_LATE = timedelta(hours=30)
+
+
+def _daily_job_alerts(sched: dict[str, Any], now: datetime) -> list[dict[str, str]]:
+    out = []
+    for key, label in DAILY_JOBS.items():
+        last = (sched.get(key) or {}).get("last_run_at")
+        if last is not None and last < now - DAILY_JOB_LATE:  # never-run jobs wait for their first scheduled time
+            out.append({"severity": "medium", "message": f"The daily {label} has not run since {last:%d %b %H:%M} UTC."})
+    return out
+
+
+def _vuln_intel_health(db: Session) -> dict[str, Any]:
+    from app.vulnintel.service import provider_statuses, vulnerability_data
+
+    s = get_settings()
+    ok, reason = vulnerability_data(db)
+    alerts = []
+    if s.vuln_intel_enabled and s.wordfence_api_key and not ok:
+        alerts.append({"severity": "medium", "message": reason or "Vulnerability information unavailable."})
+    for p in provider_statuses(db):
+        if p["provider"] != "wordfence" and p["state"] == "error":
+            alerts.append({"severity": "low", "message": f"{p['label']}: {p['detail']}"})
+    return {"available": ok, "reason": reason, "providers": provider_statuses(db), "alerts": alerts}

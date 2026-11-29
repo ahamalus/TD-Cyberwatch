@@ -36,6 +36,29 @@ their access grant is active. Each change checks the file's fingerprint against 
 encrypted backup (associated data bound to the tenant and the action; deleted after 90 days), writes atomically,
 reads back to verify, and is audited; official files must match wordpress.org's published checksums. No command
 is ever run on a customer server. Paths are confined to the website folder; symbolic links are never followed.
+Permission fixes only remove group/world write and are refused if the mode changed since the scan. Quarantine
+moves a file outside the web root only into a real `.cyberwatch-quarantine` folder (never through a symbolic link,
+which could point back into the website), renamed `*.quarantined` and read-only; otherwise it removes the file.
+Remediation plans run the same single-action safeguards step by step.
+
+## Security intelligence (Phases 2-8)
+
+- **Untrusted inputs**: scanned PHP is analysed as text only (comments stripped by a linear scanner, all patterns
+  bounded, 2 MB cap, tested against hostile inputs); Wordfence, NVD and wordpress.org responses are size-limited,
+  type-checked and clipped, and only http(s) reference links are shown. Code excerpts, file names and feed text are
+  escaped in the UI, emails, PDFs (reportlab paragraphs) and CSVs (formula-injection guard); Telegram messages are
+  plain text.
+- **Tenant isolation**: every new tenant table (findings, analyses, scores, attestations, plans, cases) has forced
+  row-level security; a regression test fails if any tenant table lacks it (except the documented platform-scoped
+  identity/billing tables). Staff cross-organisation views (indicators, posture) show counts only, never which
+  organisation.
+- **Telegram**: the webhook only acts on requests carrying `CW_TELEGRAM_WEBHOOK_SECRET` (constant-time comparison),
+  private chats only, and understands three commands. A person links their own chat with a one-time 15-minute
+  code stored only as a hash and never shown back; the chat id is not returned to the browser.
+- **Rate limits** on costly or outward actions: vulnerability re-checks, case log investigations, report
+  generation, attestations, Telegram links, staff intelligence refresh.
+- **Honest results**: missing or stale vulnerability data is "unavailable", never "not vulnerable"; blocked
+  persistence checks are "not checked", never passed; "Secured" is never shown while a check is blocked.
 
 ## Threat model (STRIDE summary)
 

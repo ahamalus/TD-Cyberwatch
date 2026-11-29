@@ -183,7 +183,12 @@ class Writer:
             try:
                 self.sftp.mkdir(dest_dir, 0o700)
             except OSError:
-                self.sftp.lstat(dest_dir)  # already there (raises if it could not be created)
+                pass  # already there; checked below
+            st = self.sftp.lstat(dest_dir)
+            # A symbolic link here could point back into the website (or anywhere): never move files through one.
+            if st.st_mode is None or not stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode):
+                raise RemediationError(f"{dest_dir} exists but is not a plain folder (it may be a link); nothing was "
+                                       "moved. Remove it on the server, then retry.", "write_failed")
             dest = posixpath.join(dest_dir, f"{utcnow():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}-"
                                             f"{posixpath.basename(rel)}.quarantined")
             self.sftp.rename(self.abs(rel), dest)
