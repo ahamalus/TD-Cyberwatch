@@ -306,7 +306,7 @@ export function WorkerHealthPage() {
   if (!d) return <LoadingBlock rows={8} />;
   return (
     <>
-      <PageHeader title="Worker and infrastructure health" description={`Checked ${fmtRelative(d.checked_at)}.`} />
+      <PageHeader title="Worker and infrastructure health" description={`Checked ${fmtRelative(d.checked_at)}.${d.release ? ` Release ${d.release.commit}, database schema ${d.release.schema}${d.release.schema_current ? "" : ` (code expects ${d.release.code_schema}: run migrate)`}.` : ""}`} />
       {d.alerts.length > 0 && <Alert color="threat" mb="md" icon={<IconAlertTriangle />} title="Alerts">{d.alerts.map((a: any) => <Text key={a.message} size="sm">[{a.severity}] {a.message}</Text>)}</Alert>}
       <SimpleGrid cols={{ base: 1, md: 3 }} mb="md">
         <Section title="Database"><HealthBadge state={d.database.ok ? "healthy" : "failed"} /></Section>

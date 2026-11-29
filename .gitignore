@@ -7,3 +7,4 @@ local-credentials.txt
 # Playwright
 frontend/test-results/
 frontend/playwright-report/
+.deploy-history

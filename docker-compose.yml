@@ -14,6 +14,8 @@ x-backend-env: &backend-env
   CW_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
   # Malware scanning daemon; set CW_CLAMAV_HOST= (empty) in .env to run without ClamAV.
   CW_CLAMAV_HOST: ${CW_CLAMAV_HOST-clamav}
+  # Deployed commit (set by deploy/scripts/update.sh); shown by the health check and Admin > System Health.
+  CW_GIT_COMMIT: ${CW_GIT_COMMIT:-unknown}
 
 x-backend: &backend
   build: ./backend

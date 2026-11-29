@@ -9,7 +9,8 @@
     python -m app.cli demo-data                 # synthetic demo tenant (non-production only)
     python -m app.cli verify-audit [--anchors FILE]  # verify the audit hash chain (and saved anchors)
     python -m app.cli audit-anchor              # record and print an anchor of the audit chain head
-    python -m app.cli health                    # PASS/FAIL report of workers, scheduler, queue, audit
+    python -m app.cli health                    # PASS/WARN/FAIL report: workers, scheduler, queue, audit, release,
+                                                # security platform (warnings do not fail the check)
     python -m app.cli send-test-email ADDRESS   # send one email now and explain any SMTP failure
     python -m app.cli rules-selftest            # run the YARA rules over official WordPress releases now
     python -m app.cli wordfence-check           # validate the live Wordfence Intelligence feed against the adapter
@@ -320,7 +321,7 @@ def cmd_health() -> None:
     from app.models import ScanJob
     from app.services.health import system_health
 
-    checks: list[tuple[bool, str, str]] = []
+    checks: list[tuple[bool | None, str, str]] = []  # None = warning (shown, does not fail the check)
     try:
         import kombu.transport.redis  # noqa: F401 - the queue transport must import in this image
 
@@ -350,10 +351,44 @@ def cmd_health() -> None:
         disk = h.get("disk", {})
         if "used_pct" in disk:
             checks.append((disk["used_pct"] < 85, "storage disk", f"{disk['used_pct']}% used"))
+        checks += _security_platform_health(h)
     for ok, name, detail in checks:
-        print(f"{'PASS' if ok else 'FAIL'}  {name:<20} {detail}")
-    if not all(ok for ok, _, _ in checks):
+        print(f"{'PASS' if ok else 'WARN' if ok is None else 'FAIL'}  {name:<20} {detail}")
+    if any(ok is False for ok, _, _ in checks):
         sys.exit(1)
+
+
+def _security_platform_health(h: dict) -> list[tuple[bool | None, str, str]]:
+    """Release, schema and the security intelligence features (warnings for optional or not-yet-run parts)."""
+    from app.services.health import DAILY_JOB_LATE
+
+    out: list[tuple[bool | None, str, str]] = []
+    rel = h["release"]
+    out.append((rel["schema_current"], "release", f"commit {rel['commit']}, database schema {rel['schema']}"
+                + ("" if rel["schema_current"] else f" (this code expects {rel['code_schema']}: run migrate)")))
+    tasks = h["scheduler"]["tasks"]
+    for key, label in (("vuln_intel_refresh", "vuln refresh"), ("security_scores", "daily scores")):
+        last = (tasks.get(key) or {}).get("last_run_at")
+        if last is None:
+            out.append((None, label, "not run yet (runs daily; 04:23 / 05:11 UTC)"))
+        else:
+            out.append((last >= utcnow() - DAILY_JOB_LATE, label, f"last run {last:%Y-%m-%d %H:%M} UTC"))
+    v = h["vulnerability_intelligence"]
+    s = get_settings()
+    if not s.vuln_intel_enabled:
+        out.append((None, "vulnerability data", "switched off (CW_VULN_INTEL_ENABLED=false)"))
+    elif not s.wordfence_api_key:
+        out.append((None, "vulnerability data", "Wordfence key not set: shown as unavailable, never as safe"))
+    else:
+        out.append((v["available"] or None, "vulnerability data", "Wordfence data current" if v["available"]
+                    else (v["reason"] or "unavailable")))
+    tg = h["channels"].get("telegram", {})
+    if not tg.get("configured"):
+        out.append((None, "telegram", "not configured (optional)"))
+    else:
+        out.append((bool(tg.get("webhook_configured")), "telegram",
+                    f"{tg.get('bot')}" + ("" if tg.get("webhook_configured") else ": CW_TELEGRAM_WEBHOOK_SECRET missing")))
+    return out
 
 
 def _pick_website(db, host: str):

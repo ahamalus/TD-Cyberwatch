@@ -140,14 +140,26 @@ It stops the services, restores, migrates, verifies the audit chain and restarts
 
 ## 6. Upgrade and rollback
 
-1. Read release notes / BUILD_STATUS.md for migration changes.
-2. Run `deploy/scripts/backup.sh`.
-3. `git pull && docker compose build && docker compose up -d` (migrations run first).
-4. Check `/api/v1/health/ready`, Admin → System Health, and a manual connection test.
+Read `docs/RELEASE_NOTES.md` first (migrations, new settings, checks). Then:
 
-Rollback: `git checkout <previous tag> && docker compose build`. If the release included a migration,
-either run `docker compose run --rm migrate alembic downgrade <rev>` (only for reversible migrations) or
-restore the pre-upgrade backup. Tag every deployed version (`CW_VERSION`).
+```bash
+sudo bash /opt/cyberwatch/deploy/scripts/update.sh
+```
+
+`update.sh` stops at the first problem: it refuses a checkout with local edits, shows the incoming commits and any
+database migrations, takes an encrypted backup (`backup.sh`), fast-forwards the branch (never merges), records the
+old and new commit in `/opt/cyberwatch/.deploy-history`, rebuilds and restarts (migrations first), passes the commit
+to the application (`CW_GIT_COMMIT`) and runs `healthcheck.sh`. It uses the same compose files as `healthcheck.sh`
+(base file only behind the shared edge; never adds the Caddy edge file there).
+
+Checks: `healthcheck.sh` must show `PASS release commit <id>, database schema <latest>`; then Admin > System Health
+and one manual connection test. `app.cli health` prints WARN for optional or not-yet-run parts (they do not fail).
+
+**Rollback:** `sudo bash /opt/cyberwatch/deploy/scripts/update.sh --rollback` checks out the commit deployed before
+the last update and rebuilds. It refuses when the commits in between added database migrations (older code cannot
+run on a newer schema): restore the backup taken by the update (`deploy/scripts/restore.sh`, section 5), then run
+`--rollback` again. `update.sh` without options returns to the latest commit of the branch. Optionally tag what you
+deploy (`git tag -a v2026.11.30 -m ...`) to make the history easy to read.
 
 ## 7. Windows Server / Hyper-V pilot guide
 

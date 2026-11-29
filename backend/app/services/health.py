@@ -116,6 +116,10 @@ def system_health(db: Session) -> dict[str, Any]:
             f"YARA rule '{q['rule']}' matched genuine code ({ex['path']} in {ex['release']}) and is quarantined: "
             "its matches are ignored until the rule is fixed.")})
     alerts += _daily_job_alerts(sched, now)
+    rel = release_info(db)
+    if not rel["schema_current"]:
+        alerts.append({"severity": "high", "message": f"Database schema {rel['schema']} does not match this release "
+                                                      f"({rel['code_schema']}): run the migrate service."})
     vuln = _vuln_intel_health(db)
     alerts += vuln.pop("alerts")
     if s.telegram_bot_token and not s.telegram_webhook_secret:
@@ -131,6 +135,7 @@ def system_health(db: Session) -> dict[str, Any]:
         "database": db_h,
         "redis": redis_h,
         "workers": workers,
+        "release": release_info(db),
         "scheduler": {"ok": scheduler_ok, "tasks": sched},
         "vulnerability_intelligence": vuln,
         "jobs_24h": jobs_24h,
@@ -185,3 +190,23 @@ def _vuln_intel_health(db: Session) -> dict[str, Any]:
         if p["provider"] != "wordfence" and p["state"] == "error":
             alerts.append({"severity": "low", "message": f"{p['label']}: {p['detail']}"})
     return {"available": ok, "reason": reason, "providers": provider_statuses(db), "alerts": alerts}
+
+
+def release_info(db: Session) -> dict[str, Any]:
+    """Deployed commit, the database schema version and the newest migration this code ships."""
+    import os
+
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    schema = db.execute(text("SELECT version_num FROM alembic_version")).scalar()
+    code_schema = None
+    try:
+        base = os.path.join(os.path.dirname(__file__), "..", "..")
+        cfg = Config(os.path.join(base, "alembic.ini"))
+        cfg.set_main_option("script_location", os.path.join(base, "alembic"))
+        code_schema = ScriptDirectory.from_config(cfg).get_current_head()
+    except Exception:  # noqa: BLE001 - reported as unknown, never fails the health check itself
+        code_schema = None
+    return {"commit": get_settings().git_commit, "schema": schema, "code_schema": code_schema,
+            "schema_current": code_schema is None or schema == code_schema}

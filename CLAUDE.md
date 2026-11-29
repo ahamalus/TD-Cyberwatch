@@ -32,16 +32,19 @@ Production: https://cyberwatch.trustdata.ng (Hyper-V VM behind Cloudflare Tunnel
   .venv/bin/python -m pytest -q -p no:warnings`.
 - Frontend: `cd frontend && npm run lint && npx vitest run`; browser tests:
   `E2E_PYTHON=/home/user/TD-Cyberwatch/backend/.venv/bin/python npx playwright test --trace off`.
-- Server update (owner runs): `cd /opt/cyberwatch && sudo -u cyberwatch git pull &&
-  sudo -u cyberwatch docker compose up -d --build` (never add the Caddy edge compose file).
+- Server update (owner runs): `sudo bash /opt/cyberwatch/deploy/scripts/update.sh` (backup, pull, rebuild, migrate,
+  health check; `--rollback`; never adds the Caddy edge compose file on production). Manual equivalent:
+  `cd /opt/cyberwatch && sudo -u cyberwatch git pull && sudo -u cyberwatch docker compose up -d --build`.
+- Releases: add an entry to `docs/RELEASE_NOTES.md` (migrations, settings, checks) with every deployable change.
 
 ## Current programme
 Follow `docs/SECURITY_PLATFORM_PLAN.md` phase by phase (Phase 2, vulnerability intelligence in `backend/app/vulnintel`,
 Phase 3, code risk/tiers/persistence in `backend/app/analysis`, and Phase 4, explanations/score/cleaned-vs-secured in
 `backend/app/security`, Phase 5, remediation plans in `backend/app/services/remediation_plans.py`, Phase 6, the Investigation Centre in
 `backend/app/services/investigation_centre.py`, Phase 7, dashboard/profile in `backend/app/security/profile.py`, Phase 8, explained alerts/Telegram/posture
-report (`backend/app/services/telegram.py`, `notifications.route_event`, `reports._posture`), and Phase 9, hardening
-(`tests/test_hardening.py`), are done). New tenant tables need forced RLS (the guard test enforces it). When changing the code analyser, re-run
+report (`backend/app/services/telegram.py`, `notifications.route_event`, `reports._posture`), Phase 9, hardening
+(`tests/test_hardening.py`), and Phase 10, release tooling (`deploy/scripts/update.sh`, `docs/RELEASE_NOTES.md`), are
+done: the programme is complete; remaining items are blocked on access, see the plan). New tenant tables need forced RLS (the guard test enforces it). When changing the code analyser, re-run
 it over real WordPress core and popular plugins (clone from GitHub; wordpress.org downloads are blocked in the
 sandbox) and keep genuine code below High. Verified facts: NVD CVE API 2.0
 (`https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=...`; fields `cve.metrics.cvssMetricV31[].cvssData.baseScore/

@@ -143,6 +143,8 @@ class Settings(BaseSettings):
     # random string you choose and enter in the Meta developer console.
     whatsapp_app_secret: SecretStr | None = None
     whatsapp_verify_token: SecretStr | None = None
+    # Deployed commit, set by deploy/scripts/update.sh (shown in health output; used to choose a rollback point).
+    git_commit: str = "unknown"
     # Telegram alerts (app/services/telegram.py): bot from @BotFather; webhook secret is any long random string.
     telegram_bot_token: SecretStr | None = None
     telegram_bot_username: str | None = None

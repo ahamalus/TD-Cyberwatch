@@ -30,6 +30,16 @@ Last updated: 2026-10-19 (session 1). Statuses: **Not Started · In Progress · 
 | 8. Operations | Done | NOC wall, NOC Monitor role, staff disable/re-invite, platform self-alerting (email), availability retry and firewall detection, power-cut catch-up, database growth fix |
 | 9. Services and remediation | Built; first live use | Service desk with SLAs and allowances; customer authorisation and engineer grants; restore genuine WordPress files and quarantine with undo; entry-point investigation (logs, attacker IPs, outdated/vulnerable software); cPanel byte-exact reads |
 
+## Security intelligence programme (2026-11-30)
+
+| Phase | Status |
+|---|---|
+| 2-8. Vulnerability intelligence, code risk and persistence, explanations and score, remediation plans, Investigation Centre, dashboard and profile, explained alerts / Telegram / posture report | Done, deployed |
+| 9. Hardening and regression | Done: 300 backend tests pass as the restricted runtime login; RLS guard; retention, health, rate limits |
+| 10. Release tooling | Done: `deploy/scripts/update.sh`, release notes, release line in health output |
+
+Details per phase: `docs/SECURITY_PLATFORM_PLAN.md`; deployable changes: `docs/RELEASE_NOTES.md`.
+
 ## Test runs executed (actual results)
 
 | Suite | Command | Result |

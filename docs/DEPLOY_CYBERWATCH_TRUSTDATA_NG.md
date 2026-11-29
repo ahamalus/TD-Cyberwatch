@@ -70,6 +70,11 @@ Paystack webhook URL: `https://cyberwatch.trustdata.ng/api/v1/webhooks/paystack`
 Schedule `deploy/scripts/backup.sh` nightly (DEPLOYMENT.md §5).
 
 ## Updating later
+
+Recommended on every server: `sudo bash /opt/cyberwatch/deploy/scripts/update.sh` (backup, pull, rebuild, migrate,
+health check; `--rollback` to undo; see DEPLOYMENT.md section 6 and RELEASE_NOTES.md). The manual commands below
+remain valid.
+
 (Stand-alone VPS with the Caddy edge only. For the Hyper-V production server, see the note at the top.)
 ```bash
 cd /opt/cyberwatch && sudo -u cyberwatch git pull
