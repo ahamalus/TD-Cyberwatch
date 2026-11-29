@@ -364,6 +364,24 @@ def run(db: Session, investigation_id: uuid.UUID) -> Investigation:
     return inv
 
 
+def start(db: Session, ticket: Any, user_id: uuid.UUID, actor: Any) -> tuple[Investigation, bool]:
+    """Start an investigation for a service request, or return the one already running: (investigation, created).
+    When created, the caller commits, then calls :func:`dispatch` with the id."""
+    from app.services import audit
+
+    running = db.execute(select(Investigation).where(
+        Investigation.ticket_id == ticket.id, Investigation.status == "running",
+        Investigation.started_at > utcnow() - timedelta(minutes=30))).scalars().first()
+    if running:
+        return running, False
+    inv = Investigation(id=uuid.uuid4(), tenant_id=ticket.tenant_id, ticket_id=ticket.id, website_id=ticket.website_id,
+                        status="running", requested_by=user_id, started_at=utcnow(), result={})
+    db.add(inv)
+    audit.record(db, "service_desk.investigation_started", actor=actor, tenant_id=ticket.tenant_id,
+                 target_type="ticket", target_id=ticket.id)
+    return inv, True
+
+
 def dispatch(investigation_id: uuid.UUID) -> None:
     from app.workers.celery_app import celery_app
 

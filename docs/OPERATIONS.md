@@ -193,6 +193,27 @@ runs in the background (seconds to a few minutes) and is read-only:
 
 It can only explain what the logs contain: hosts keep a limited history, so investigate soon after an incident.
 
+### Remediation plans and the Remediation Centre
+
+On an authorised service request, the assigned engineer (with an active access grant) clicks **Build plan** in
+*Remediation plan*. The plan lists every step from the latest findings, in a safe order: investigate the entry point
+(while evidence is in place), quarantine backdoors and unexpected files, restore official WordPress files, remove
+group/world write permission from world-writable files and folders, then manual steps: configuration lines
+(`.htaccess`, `.user.ini`, `wp-config.php`), component updates (**blocked** until the WordPress plugin connector
+exists: update from the WordPress dashboard and mark done) and, last, passwords and keys (confirmed on the website's
+Overview). **Run automated steps** runs them through the same safeguards as single fixes (fingerprint/mode check,
+encrypted copy, undo). **Verify** starts a scan; when it completes every step is marked *verified*, *still present*,
+*came back* or *not verifiable*, the plan becomes *Verified* or *Needs attention*, incidents about files whose fix is
+confirmed are resolved, and the outcome is posted on the request. **Rebuild** replaces the plan with one from the
+latest findings. The customer sees the plan and outcomes read-only on their request.
+
+**Quarantine** moves the file to `.cyberwatch-quarantine/` next to the website folder (outside the web root,
+renamed `*.quarantined`, read-only) when the remediation login's folder contains the website folder (website
+*Document root* set, e.g. `public_html`, under a remediation root such as `/home/account`); otherwise it removes the
+file. An encrypted copy is kept either way, and undo moves or writes it back.
+
+The **Remediation Centre** (Operations menu) lists every plan with progress and verification outcome.
+
 ### Security score, cleaned and secured
 
 The website **Overview** shows a 0-100 security score (grade A-F) with the deductions that explain it (Technical) or

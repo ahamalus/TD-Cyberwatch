@@ -165,6 +165,9 @@ test("a customer's cleanup request reaches the service desk and the reply comes 
   await page.reload();
   await expect(page.getByText(/^Authorised /)).toBeVisible();
   await expect(page.getByText(/Access grant: active/i)).toBeVisible();
+  // The remediation plan needs a website on the request; it says so instead of offering actions.
+  await expect(page.getByText("Remediation plan", { exact: true })).toBeVisible();
+  await expect(page.getByText("The request is not linked to a website.").first()).toBeVisible();
   expect(a11y, `WCAG A/AA violations:\n${a11y.join("\n")}`).toEqual([]);
   expect(errors).toEqual([]);
   await ctx.close();

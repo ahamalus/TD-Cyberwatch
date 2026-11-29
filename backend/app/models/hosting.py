@@ -191,7 +191,7 @@ class RemediationAction(UUIDPk, Base):
     ticket_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("support_tickets.id", ondelete="SET NULL"))
     website_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("websites.id", ondelete="CASCADE"), nullable=False)
     path: Mapped[str] = mapped_column(String(1024), nullable=False)
-    action: Mapped[str] = mapped_column(String(24), nullable=False)  # restore_genuine | quarantine
+    action: Mapped[str] = mapped_column(String(24), nullable=False)  # restore_genuine | quarantine | fix_permissions
     status: Mapped[str] = mapped_column(String(16), nullable=False)  # done | failed | undone
     before_sha256: Mapped[str | None] = mapped_column(String(64))
     after_sha256: Mapped[str | None] = mapped_column(String(64))
@@ -205,3 +205,8 @@ class RemediationAction(UUIDPk, Base):
     performed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     undone_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # fix_permissions: the mode before and after; quarantine: where the file was moved (outside the web root) when
+    # the remediation login can reach a folder there, otherwise None (removed, encrypted copy kept by CyberWatch).
+    before_mode: Mapped[int | None] = mapped_column(Integer)
+    after_mode: Mapped[int | None] = mapped_column(Integer)
+    quarantine_location: Mapped[str | None] = mapped_column(String(1024))

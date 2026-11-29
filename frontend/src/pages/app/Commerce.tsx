@@ -31,6 +31,7 @@ import type { Page, Website } from "../../api/types";
 import { fmtBytes, fmtDate, fmtDateTime, fmtMoney, humanize, minCharsHint, shortHash } from "../../components/format";
 import { SlaBadge, SubscriptionBadge, TicketStatusBadge } from "../../components/status";
 import { ConfirmButton, DataTable, EmptyState, ErrorState, KeyValue, LoadingBlock, PageHeader, Section } from "../../components/ui";
+import { CustomerPlan } from "./PlanView";
 
 // ---------------------------------------------------------------- billing
 
@@ -528,6 +529,7 @@ export function TicketPage() {
               </Stack>
             </Section>
           )}
+          {d.is_service_request && <CustomerPlan tid={tid} ticketId={d.id} />}
           {d.is_service_request && <FileChangesSection ticketId={d.id} />}
           <Section title="Conversation">
             <Stack>

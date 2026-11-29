@@ -145,8 +145,13 @@ class _SFTP(SFTPServerInterface):
         return SFTP_OK
 
     def mkdir(self, path, attr):
-        self.state.write_attempts.append(path)
-        return SFTP_PERMISSION_DENIED
+        if not self._may_write(path):
+            return SFTP_PERMISSION_DENIED
+        try:
+            os.mkdir(self._local(path), 0o700)
+            return SFTP_OK
+        except OSError as e:
+            return SFTPServer.convert_errno(e.errno)
 
     def rmdir(self, path):
         self.state.write_attempts.append(path)

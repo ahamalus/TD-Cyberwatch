@@ -483,4 +483,5 @@ export function NocWallPage() {
   );
 }
 
+export { RemediationCentrePage } from "./RemediationPlan";
 export { DeskTicketPage, ServiceDeskPage } from "./ServiceDesk";

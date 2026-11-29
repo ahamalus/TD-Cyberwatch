@@ -339,6 +339,19 @@ def get_ticket(ticket_id: uuid.UUID, ctx: TenantContext = Depends(require(P.SUPP
     return ticket_dict(db, _ticket(db, ctx, ticket_id), with_messages=True)
 
 
+@router.get("/tickets/{ticket_id}/remediation-plan")
+def ticket_remediation_plan(ticket_id: uuid.UUID, ctx: TenantContext = Depends(require(P.SUPPORT_READ)),
+                            db: Session = Depends(get_db)) -> dict:
+    """The engineer's remediation plan for this request: steps, progress and verification outcome (read-only)."""
+    from app.services import remediation_plans
+
+    t = _ticket(db, ctx, ticket_id)
+    plan = remediation_plans.active_plan(db, t.id)
+    if plan is not None and plan.status == "cancelled":
+        plan = None
+    return {"plan": remediation_plans.plan_dict(db, plan, customer=True)}
+
+
 @router.post("/tickets/{ticket_id}/messages")
 def reply(ticket_id: uuid.UUID, body: TicketMessageIn, ctx: TenantContext = Depends(require(P.SUPPORT_MANAGE)),
           db: Session = Depends(get_db)) -> dict:

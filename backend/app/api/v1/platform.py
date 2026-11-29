@@ -1490,6 +1490,130 @@ def desk_remediation_undo(ticket_id: uuid.UUID, action_id: uuid.UUID,
 
 
 
+# ---------------------------------------------------------------- remediation plans (staff)
+
+
+def _plan_for(db: Session, t, user_id: uuid.UUID, need_plan: bool = True):
+    from app.services import remediation_plans
+
+    blocked = _remediation_gate(db, t, user_id)
+    if blocked:
+        raise ValidationFailed(blocked, code="not_permitted")
+    plan = remediation_plans.active_plan(db, t.id)
+    if need_plan and (plan is None or plan.status == "cancelled"):
+        raise NotFound("No remediation plan yet: build one first.")
+    return plan
+
+
+@ops.get("/remediation")
+def remediation_centre(pc: PlatformContext = Depends(require_platform(P.OPS_SERVICE_DESK)),
+                       status: str | None = Query(None, pattern="^(open|draft|in_progress|verifying|verified|needs_attention)$")) -> dict:
+    """Remediation Centre: every plan with progress and verification outcome (no file details)."""
+    from app.services import remediation_plans
+
+    return {"items": remediation_plans.centre(pc.db, status)}
+
+
+@ops.get("/service-desk/{ticket_id}/remediation-plan")
+def desk_plan(ticket_id: uuid.UUID, pc: PlatformContext = Depends(require_platform(P.OPS_SERVICE_DESK))) -> dict:
+    from app.services import remediation_plans
+
+    db = pc.db
+    t = _desk_ticket(db, ticket_id)
+    blocked = _remediation_gate(db, t, pc.principal.user.id)
+    if blocked:  # plans list site files: grant holder only
+        return {"allowed": False, "blocked": blocked, "plan": None}
+    plan = remediation_plans.active_plan(db, t.id)
+    return {"allowed": True, "blocked": None,
+            "plan": remediation_plans.plan_dict(db, plan) if plan and plan.status != "cancelled" else None}
+
+
+@ops.post("/service-desk/{ticket_id}/remediation-plan")
+def desk_plan_build(ticket_id: uuid.UUID, pc: PlatformContext = Depends(require_platform(P.OPS_SERVICE_DESK))) -> dict:
+    from app.services import remediation_plans, service_desk
+
+    db = pc.db
+    t = _desk_ticket(db, ticket_id)
+    _plan_for(db, t, pc.principal.user.id, need_plan=False)
+    plan = remediation_plans.build(db, db.get(Website, t.website_id), t, pc.principal.user.id,
+                                   pc.principal.actor(t.grant_id))
+    n = len(remediation_plans.steps_of(db, plan))
+    service_desk.add_message(db, t, pc.principal.user.id, f"Remediation plan prepared ({n} steps). You can follow its "
+                             "progress on this request.", staff=True, kind="status")
+    db.commit()
+    return {"allowed": True, "blocked": None, "plan": remediation_plans.plan_dict(db, plan)}
+
+
+@ops.post("/service-desk/{ticket_id}/remediation-plan/run-all")
+def desk_plan_run_all(ticket_id: uuid.UUID, pc: PlatformContext = Depends(require_platform(P.OPS_SERVICE_DESK))) -> dict:
+    from app.services import remediation_plans
+
+    db = pc.db
+    t = _desk_ticket(db, ticket_id)
+    plan = _plan_for(db, t, pc.principal.user.id)
+    try:
+        result = remediation_plans.run_all(db, plan, t, pc.principal.user.id, pc.principal.actor(t.grant_id))
+    except remediation_plans.PlanError as exc:
+        raise ValidationFailed(exc.message, code=exc.code) from exc
+    db.commit()
+    remediation_plans.run_queued(db)
+    return {"result": result, "plan": remediation_plans.plan_dict(db, plan)}
+
+
+class PlanStepIn(BaseModel):
+    note: str | None = Field(default=None, max_length=1000)
+    skip: bool = False
+
+
+@ops.post("/service-desk/{ticket_id}/remediation-plan/steps/{step_id}/{op}")
+def desk_plan_step(ticket_id: uuid.UUID, step_id: uuid.UUID, op: str, body: PlanStepIn | None = None,
+                   pc: PlatformContext = Depends(require_platform(P.OPS_SERVICE_DESK))) -> dict:
+    from app.models import RemediationPlanStep
+    from app.services import remediation_plans
+
+    if op not in ("run", "mark"):
+        raise NotFound("Unknown operation.")
+    db = pc.db
+    t = _desk_ticket(db, ticket_id)
+    plan = _plan_for(db, t, pc.principal.user.id)
+    step = db.execute(select(RemediationPlanStep).where(RemediationPlanStep.id == step_id,
+                                                        RemediationPlanStep.plan_id == plan.id)).scalar_one_or_none()
+    if step is None:
+        raise NotFound("Step not found.")
+    actor = pc.principal.actor(t.grant_id)
+    try:
+        if op == "run":
+            remediation_plans.run_step(db, plan, step, t, pc.principal.user.id, actor)
+        else:
+            body = body or PlanStepIn()
+            remediation_plans.mark_manual(db, plan, step, pc.principal.user.id, body.note, body.skip, actor)
+    except remediation_plans.PlanError as exc:
+        raise ValidationFailed(exc.message, code=exc.code) from exc
+    db.commit()
+    remediation_plans.run_queued(db)
+    return {"plan": remediation_plans.plan_dict(db, plan)}
+
+
+@ops.post("/service-desk/{ticket_id}/remediation-plan/verify")
+def desk_plan_verify(ticket_id: uuid.UUID, pc: PlatformContext = Depends(require_platform(P.OPS_SERVICE_DESK))) -> dict:
+    from app.services import remediation_plans, service_desk
+
+    db = pc.db
+    t = _desk_ticket(db, ticket_id)
+    plan = _plan_for(db, t, pc.principal.user.id)
+    try:
+        job, created = remediation_plans.request_verification(db, plan, pc.principal.user.id,
+                                                              pc.principal.actor(t.grant_id))
+    except remediation_plans.PlanError as exc:
+        raise ValidationFailed(exc.message, code=exc.code) from exc
+    service_desk.add_message(db, t, pc.principal.user.id, "Verification scan started; the outcome of every step will "
+                             "be posted here when it finishes.", staff=True, kind="status")
+    db.commit()
+    if job.status == "queued":  # new, or queued by the fixes and not sent yet (claiming is atomic: no double run)
+        jobs.dispatch(job)
+    return {"plan": remediation_plans.plan_dict(db, plan)}
+
+
 class AuthorisationRequestIn(BaseModel):
     scope: str = Field(min_length=10, max_length=5000)
     message: str = Field(default="", max_length=5000)
@@ -1539,7 +1663,6 @@ def _investigation_dict(inv) -> dict:
 @ops.post("/service-desk/{ticket_id}/investigations", status_code=202)
 def desk_investigate(ticket_id: uuid.UUID, pc: PlatformContext = Depends(require_platform(P.OPS_SERVICE_DESK))) -> dict:
     """Start an entry-point investigation (reads the site's logs and records; changes nothing)."""
-    from app.models import Investigation
     from app.services import investigation
 
     db = pc.db
@@ -1547,15 +1670,9 @@ def desk_investigate(ticket_id: uuid.UUID, pc: PlatformContext = Depends(require
     blocked = _remediation_gate(db, t, pc.principal.user.id)
     if blocked:
         raise ValidationFailed(blocked.replace("change files", "investigate the site"), code="not_permitted")
-    running = db.execute(select(Investigation).where(Investigation.ticket_id == t.id, Investigation.status == "running",
-                                                     Investigation.started_at > utcnow() - timedelta(minutes=30))).scalars().first()
-    if running:
-        return _investigation_dict(running)
-    inv = Investigation(id=uuid.uuid4(), tenant_id=t.tenant_id, ticket_id=t.id, website_id=t.website_id,
-                        status="running", requested_by=pc.principal.user.id, started_at=utcnow(), result={})
-    db.add(inv)
-    audit.record(db, "service_desk.investigation_started", actor=pc.principal.actor(t.grant_id), tenant_id=t.tenant_id,
-                 target_type="ticket", target_id=t.id)
+    inv, created = investigation.start(db, t, pc.principal.user.id, pc.principal.actor(t.grant_id))
+    if not created:
+        return _investigation_dict(inv)
     db.commit()
     investigation.dispatch(inv.id)
     return _investigation_dict(inv)

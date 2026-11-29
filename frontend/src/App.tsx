@@ -18,6 +18,7 @@ import {
   IconHeartRateMonitor,
   IconLayoutDashboard,
   IconLifebuoy,
+  IconTool,
   IconListDetails,
   IconLock,
   IconMessages,
@@ -198,6 +199,7 @@ export function opsNavGroups(can: (perm: string) => boolean): NavGroup[] {
         { label: "Security Overview", to: "/ops/overview", icon: IconLayoutDashboard, visible: can("ops:jobs:read") },
         { label: "NOC Wall", to: "/ops/noc", icon: IconDeviceDesktopAnalytics, visible: can("ops:jobs:read") },
         { label: "Service Desk", to: "/ops/service-desk", icon: IconLifebuoy, visible: can("ops:service_desk") },
+        { label: "Remediation Centre", to: "/ops/remediation", icon: IconTool, visible: can("ops:service_desk") },
         { label: "Scan Queue", to: "/ops/jobs", icon: IconActivity, visible: can("ops:jobs:read") },
         { label: "Hosting Diagnostics", to: "/ops/diagnostics", icon: IconServer, visible: can("ops:diagnostics") },
         { label: "File Integrity", to: "/ops/files", icon: IconFingerprint },
@@ -334,6 +336,7 @@ export function App() {
         <Route path="noc" element={<Ops.NocWallPage />} />
         <Route path="service-desk" element={<Ops.ServiceDeskPage />} />
         <Route path="service-desk/:ticketId" element={<Ops.DeskTicketPage />} />
+        <Route path="remediation" element={<Ops.RemediationCentrePage />} />
         <Route path="jobs" element={<Ops.ScanQueuePage />} />
         <Route path="diagnostics" element={<Ops.DiagnosticsPage />} />
         <Route path="files" element={<Ops.CapabilityNoticePage kind="files" />} />

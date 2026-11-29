@@ -28,6 +28,7 @@ from app.models.identity import (
 from app.models.incidents import Incident, IncidentEvent, IncidentEvidence, SuppressionRule
 from app.models.misc import AuditEvent, Investigation, PlatformSetting, Report, SupportTicket, TicketMessage
 from app.models.notifications import AlertPolicy, AlertRecipient, Notification
+from app.models.plans import RemediationPlan, RemediationPlanStep
 from app.models.scans import (
     AvailabilityCheck,
     FileChange,
@@ -76,6 +77,8 @@ RLS_TABLES = [
     "persistence_findings",
     "security_scores",
     "security_attestations",
+    "remediation_plans",
+    "remediation_plan_steps",
     "log_cursors",
     "file_changes",
     "availability_checks",
@@ -114,6 +117,8 @@ __all__ = [
     "LogCursor",
     "RemediationAction",
     "RemediationCredential",
+    "RemediationPlan",
+    "RemediationPlanStep",
     "RuleSelftest",
     "SoftwareInstall",
     "VendorChecksums",

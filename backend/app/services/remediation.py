@@ -1,10 +1,16 @@
 """Remediation: change customer files, safely and reversibly, as part of an authorised service request.
 
-Two actions:
+Three actions:
 
 * **restore_genuine**: replace a WordPress core or plugin file that differs from the official release with the
   official copy, downloaded from wordpress.org and accepted only if it matches the published checksum.
-* **quarantine**: remove a file (malware, a file that should not exist) from the server.
+* **quarantine**: take a file (malware, a file that should not exist) out of the website. When the remediation
+  login can reach a folder outside the web root (the website lives in a subfolder of the login's folder, e.g.
+  ``public_html``), the file is moved to ``.cyberwatch-quarantine/`` there, renamed ``*.quarantined`` and made
+  read-only, so it can be inspected or put back but can no longer be requested from the web. Otherwise it is
+  removed from the server. Either way CyberWatch keeps an encrypted copy.
+* **fix_permissions**: remove group/world write permission from a file or folder that anyone on the server could
+  change (e.g. 777 -> 755, 666 -> 644). Nothing else is changed; undo restores the previous mode.
 
 Every action:
 
@@ -55,7 +61,8 @@ from app.services import storage
 from app.services.audit import AuditActor, record
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
-ACTIONS = ("restore_genuine", "quarantine")
+ACTIONS = ("restore_genuine", "quarantine", "fix_permissions")
+QUARANTINE_DIR = ".cyberwatch-quarantine"
 
 
 class RemediationError(Exception):
@@ -87,10 +94,11 @@ def load_secret(cred: RemediationCredential) -> SecretMaterial:
 
 
 class Writer:
-    """Read/write access below ``root`` over one SFTP session. Paths are relative to ``root``."""
+    """Read/write access below ``root`` over one SFTP session. Paths are relative to ``root``.
+    ``outer_root`` is the remediation login's folder (``root`` or a parent of it)."""
 
-    def __init__(self, sftp: paramiko.SFTPClient, root: str):
-        self.sftp, self.root = sftp, root
+    def __init__(self, sftp: paramiko.SFTPClient, root: str, outer_root: str | None = None):
+        self.sftp, self.root, self.outer_root = sftp, root, outer_root or root
 
     def abs(self, rel: str) -> str:
         try:
@@ -146,6 +154,44 @@ class Writer:
                 pass
             raise RemediationError(f"Could not write {rel}: {exc}", "write_failed") from exc
 
+    def lmode(self, rel: str) -> tuple[int, bool] | None:
+        """(permission bits, is_dir) without following symbolic links; None if absent or a link."""
+        try:
+            st = self.sftp.lstat(self.abs(rel))
+        except OSError:
+            return None
+        if st.st_mode is None or stat.S_ISLNK(st.st_mode):
+            return None
+        return stat.S_IMODE(st.st_mode), stat.S_ISDIR(st.st_mode)
+
+    def chmod(self, rel: str, mode: int) -> None:
+        try:
+            self.sftp.chmod(self.abs(rel), mode)
+        except OSError as exc:
+            raise RemediationError(f"Could not change permissions of {rel}: {exc}", "write_failed") from exc
+
+    def quarantine_dir(self) -> str | None:
+        """Folder outside the web root for quarantined files, or None if the login only reaches the web root."""
+        root, outer = posixpath.normpath(self.root), posixpath.normpath(self.outer_root)
+        if root == outer or not root.startswith(outer.rstrip("/") + "/"):
+            return None
+        return posixpath.join(outer, QUARANTINE_DIR)
+
+    def move_out(self, rel: str, dest_dir: str, mode_after: int = 0o400) -> str:
+        """Move a file to ``dest_dir`` (created if needed) under a unique, non-executable name. Returns its path."""
+        try:
+            try:
+                self.sftp.mkdir(dest_dir, 0o700)
+            except OSError:
+                self.sftp.lstat(dest_dir)  # already there (raises if it could not be created)
+            dest = posixpath.join(dest_dir, f"{utcnow():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}-"
+                                            f"{posixpath.basename(rel)}.quarantined")
+            self.sftp.rename(self.abs(rel), dest)
+            self.sftp.chmod(dest, mode_after)
+            return dest
+        except OSError as exc:
+            raise RemediationError(f"Could not move {rel} out of the website: {exc}", "write_failed") from exc
+
     def remove(self, rel: str) -> None:
         try:
             self.sftp.remove(self.abs(rel))
@@ -160,7 +206,7 @@ def _connector(cred: RemediationCredential) -> SFTPConnector:
 
 
 @contextmanager
-def open_writer(cred: RemediationCredential, root: str) -> Iterator[Writer]:
+def open_writer(cred: RemediationCredential, root: str, outer_root: str | None = None) -> Iterator[Writer]:
     try:
         transport, sftp, fp, _ = _connector(cred)._connect()
     except ConnectorError as exc:
@@ -168,7 +214,7 @@ def open_writer(cred: RemediationCredential, root: str) -> Iterator[Writer]:
     try:
         if cred.host_key_fingerprint is None:
             cred.host_key_fingerprint = fp
-        yield Writer(sftp, root)
+        yield Writer(sftp, root, outer_root)
     finally:
         transport.close()
 
@@ -348,7 +394,7 @@ def credential_for(db: Session, website: Website) -> RemediationCredential:
 
 def perform(db: Session, *, website: Website, ticket_id: uuid.UUID | None, action: str, path: str,
             expected_sha256: str, actor_user_id: uuid.UUID, actor: AuditActor) -> RemediationAction:
-    if action not in ACTIONS:
+    if action not in ("restore_genuine", "quarantine"):
         raise RemediationError("Unknown action.", "bad_request")
     try:
         path = safe_rel(path)
@@ -369,7 +415,7 @@ def perform(db: Session, *, website: Website, ticket_id: uuid.UUID | None, actio
                           performed_at=utcnow(), source=official[1] if official else None)
     db.add(a)
     try:
-        with open_writer(cred, website_root(cred, website)) as w:
+        with open_writer(cred, website_root(cred, website), cred.root_path) as w:
             current = w.read(path)
             a.before_sha256 = hashlib.sha256(current).hexdigest()
             if a.before_sha256 != expected_sha256:
@@ -382,7 +428,12 @@ def perform(db: Session, *, website: Website, ticket_id: uuid.UUID | None, actio
                 if a.after_sha256 != hashlib.sha256(official[0]).hexdigest():
                     raise RemediationError("The file read back differs from what was written.", "verify_failed")
             else:
-                w.remove(path)
+                a.before_mode = w.mode(path)
+                qdir = w.quarantine_dir()
+                if qdir:
+                    a.quarantine_location = w.move_out(path, qdir)
+                else:
+                    w.remove(path)
                 if w.exists(path):
                     raise RemediationError("The file is still present after removal.", "verify_failed")
         a.status = "done"
@@ -405,25 +456,105 @@ def perform(db: Session, *, website: Website, ticket_id: uuid.UUID | None, actio
     return a
 
 
+def fix_permissions(db: Session, *, website: Website, ticket_id: uuid.UUID | None, path: str, expected_mode: int,
+                    actor_user_id: uuid.UUID, actor: AuditActor) -> RemediationAction:
+    """Remove group/world write permission from one file or folder, if its mode is still the one reviewed."""
+    try:
+        path = safe_rel(path)
+    except ConnectorError as exc:
+        raise RemediationError(exc.message, "bad_path") from exc
+    if not expected_mode & 0o022:
+        raise RemediationError("This file or folder is not writable by others; nothing to fix.", "bad_request")
+    cred = credential_for(db, website)
+    a = RemediationAction(id=uuid.uuid4(), tenant_id=website.tenant_id, ticket_id=ticket_id, website_id=website.id,
+                          path=path, action="fix_permissions", status="failed", performed_by=actor_user_id,
+                          performed_at=utcnow(), before_mode=expected_mode)
+    db.add(a)
+    try:
+        with open_writer(cred, website_root(cred, website), cred.root_path) as w:
+            got = w.lmode(path)
+            if got is None:
+                raise RemediationError(f"{path} is not on the server (or is a symbolic link, which is never changed).",
+                                       "not_found")
+            if got[0] != expected_mode:
+                raise RemediationError(f"The permissions of {path} changed since the last scan "
+                                       f"({expected_mode:o} -> {got[0]:o}); nothing was changed.", "stale")
+            target = expected_mode & ~0o022
+            w.chmod(path, target)
+            after = w.lmode(path)
+            a.after_mode = after[0] if after else None
+            if a.after_mode != target:
+                raise RemediationError("The permissions read back differ from what was set.", "verify_failed")
+        a.status = "done"
+    except (OSError, paramiko.SSHException, EOFError) as exc:
+        a.error = f"{type(exc).__name__}: {exc}"[:500]
+    except RemediationError as exc:
+        a.error = exc.message
+        if exc.code in ("stale", "not_found"):
+            db.expunge(a)
+            record(db, "remediation.refused", actor=actor, tenant_id=website.tenant_id, target_type="file",
+                   target_id=path, outcome="failure", details={"action": "fix_permissions", "reason": exc.message})
+            raise
+    record(db, "remediation.fix_permissions", actor=actor, tenant_id=website.tenant_id, target_type="file",
+           target_id=path, outcome="success" if a.status == "done" else "failure",
+           details={"website": str(website.id), "ticket": str(ticket_id) if ticket_id else None,
+                    "before_mode": oct(expected_mode), "after_mode": oct(a.after_mode) if a.after_mode else None,
+                    "error": a.error, "action_id": str(a.id)})
+    if a.status == "done":
+        _rescan(db, website, actor_user_id)
+    return a
+
+
 def undo(db: Session, a: RemediationAction, *, actor_user_id: uuid.UUID, actor: AuditActor) -> RemediationAction:
-    if a.status != "done" or not a.backup_key:
+    if a.status != "done" or not (a.backup_key or a.action == "fix_permissions"):
         raise RemediationError("Only completed changes with a saved copy can be undone.", "bad_request")
     website = db.get(Website, a.website_id)
     cred = credential_for(db, website)
+    if a.action == "fix_permissions":
+        with open_writer(cred, website_root(cred, website), cred.root_path) as w:
+            got = w.lmode(a.path)
+            if got is None or got[0] != a.after_mode:
+                raise RemediationError("The permissions changed since this fix; undo would overwrite that change.",
+                                       "stale")
+            w.chmod(a.path, a.before_mode)
+        return _undone(db, a, website, actor_user_id, actor, {"restored_mode": oct(a.before_mode or 0)})
     original = _restore_backup(a)
-    with open_writer(cred, website_root(cred, website)) as w:
+    with open_writer(cred, website_root(cred, website), cred.root_path) as w:
+        if a.action == "quarantine" and a.quarantine_location and not w.exists(a.path):
+            # Put the moved file back if it is still exactly what was quarantined; else use the saved copy.
+            try:
+                w.sftp.chmod(a.quarantine_location, 0o600)
+                with w.sftp.open(a.quarantine_location, "rb") as fh:
+                    moved = fh.read()
+            except OSError:
+                moved = None
+            if moved is not None and hashlib.sha256(moved).hexdigest() == a.before_sha256:
+                try:
+                    w.sftp.rename(a.quarantine_location, w.abs(a.path))
+                    w.sftp.chmod(w.abs(a.path), a.before_mode or 0o644)
+                except OSError as exc:
+                    raise RemediationError(f"Could not move the file back: {exc}", "write_failed") from exc
+                if hashlib.sha256(w.read(a.path)).hexdigest() != a.before_sha256:
+                    raise RemediationError("The restored file does not match the saved copy.", "verify_failed")
+                return _undone(db, a, website, actor_user_id, actor, {"restored_sha256": a.before_sha256,
+                                                                      "from": a.quarantine_location})
         if a.action == "restore_genuine":
             now = hashlib.sha256(w.read(a.path)).hexdigest() if w.exists(a.path) else None
             if now != a.after_sha256:
                 raise RemediationError("The file has changed since this fix; undo would overwrite that change.", "stale")
         elif w.exists(a.path):
             raise RemediationError("A file with this name exists again; undo would overwrite it.", "stale")
-        w.write_atomic(a.path, original)
+        w.write_atomic(a.path, original, a.before_mode)
         if hashlib.sha256(w.read(a.path)).hexdigest() != a.before_sha256:
             raise RemediationError("The restored file does not match the saved copy.", "verify_failed")
+    return _undone(db, a, website, actor_user_id, actor, {"restored_sha256": a.before_sha256})
+
+
+def _undone(db: Session, a: RemediationAction, website: Website, actor_user_id: uuid.UUID, actor: AuditActor,
+            details: dict[str, Any]) -> RemediationAction:
     a.status, a.undone_at, a.undone_by = "undone", utcnow(), actor_user_id
     record(db, "remediation.undone", actor=actor, tenant_id=a.tenant_id, target_type="file", target_id=a.path,
-           details={"action_id": str(a.id), "action": a.action, "restored_sha256": a.before_sha256})
+           details={"action_id": str(a.id), "action": a.action, **details})
     _rescan(db, website, actor_user_id)
     return a
 
@@ -444,4 +575,7 @@ def action_dict(db: Session, a: RemediationAction) -> dict[str, Any]:
             "before_sha256": a.before_sha256, "after_sha256": a.after_sha256, "source": a.source,
             "performed_at": a.performed_at, "performed_by": (by.full_name or by.email) if by else None,
             "undone_at": a.undone_at, "undone_by": (undone_by.full_name or undone_by.email) if undone_by else None,
-            "can_undo": a.status == "done" and bool(a.backup_key)}
+            "before_mode": oct(a.before_mode) if a.before_mode is not None else None,
+            "after_mode": oct(a.after_mode) if a.after_mode is not None else None,
+            "quarantine_location": a.quarantine_location,
+            "can_undo": a.status == "done" and (bool(a.backup_key) or a.action == "fix_permissions")}

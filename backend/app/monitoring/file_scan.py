@@ -882,6 +882,9 @@ def run_file_scan(
     from app.security.posture import record_safely
 
     record_safely(db, website)  # today's security score reflects this scan
+    from app.services.remediation_plans import verify_after_scan_safely
+
+    verify_after_scan_safely(db, website, snapshot)  # remediation plans waiting for this scan
     db.commit()
     return FileScanOutcome(
         snapshot.id,
