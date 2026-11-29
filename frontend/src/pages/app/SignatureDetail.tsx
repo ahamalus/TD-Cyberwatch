@@ -75,7 +75,7 @@ export default function SignatureDetail() {
                       {a.actor ? ` · ${a.actor}` : ''}
                       {a.ip ? ` · ${a.ip}` : ''}
                     </p>
-                    {a.details && <p className="text-xs text-muted">{a.details}</p>}
+                    {a.details ? <p className="break-all text-xs text-muted">{formatDetails(a.details)}</p> : null}
                   </li>
                 ))}
               </ol>
@@ -119,4 +119,18 @@ export default function SignatureDetail() {
       </Modal>
     </div>
   )
+}
+
+/** Audit details arrive as an object (e.g. {signer, before, after}); render them as readable key: value pairs. */
+function formatDetails(d: unknown): string {
+  if (d == null) return ''
+  if (typeof d !== 'object') return String(d)
+  return Object.entries(d as Record<string, unknown>)
+    .filter(([, v]) => v !== null && v !== '' && v !== undefined)
+    .map(([k, v]) => {
+      const val = typeof v === 'object' ? JSON.stringify(v) : String(v)
+      const short = /^[0-9a-f]{64}$/i.test(val) ? `${val.slice(0, 12)}…` : val
+      return `${k.replace(/_/g, ' ')}: ${short}`
+    })
+    .join(' · ')
 }

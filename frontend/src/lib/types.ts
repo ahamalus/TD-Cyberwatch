@@ -338,8 +338,8 @@ export interface SignatureRequest {
   status: string
   sequential: boolean
   signers: Signer[]
-  audit?: { event: string; actor?: string | null; ip?: string | null; details?: string | null; created_at: string }[]
-  audit_trail?: { event: string; actor?: string | null; ip?: string | null; details?: string | null; created_at: string }[]
+  audit?: { event: string; actor?: string | null; ip?: string | null; details?: string | Record<string, unknown> | null; created_at: string }[]
+  audit_trail?: { event: string; actor?: string | null; ip?: string | null; details?: string | Record<string, unknown> | null; created_at: string }[]
   file?: FileResource | null
   document?: FileResource | null
   current_document?: FileResource | null
