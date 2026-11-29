@@ -45,6 +45,13 @@ from app.models.scans import (
     VendorChecksums,
     WorkerHeartbeat,
 )
+from app.models.vulns import (
+    ComponentRelease,
+    CveRecord,
+    IntelProviderStatus,
+    VulnerabilityFinding,
+    VulnerabilityRecord,
+)
 from app.models.websites import MonitoringConfig, Website, WebsiteGroup
 
 # Tenant-owned tables protected by PostgreSQL Row-Level Security.
@@ -62,6 +69,7 @@ RLS_TABLES = [
     "snapshot_errors",
     "file_inventory_items",
     "software_installs",
+    "vulnerability_findings",
     "log_cursors",
     "file_changes",
     "availability_checks",
@@ -85,6 +93,8 @@ __all__ = [
     "AuditEvent",
     "AvailabilityCheck",
     "CapabilityDiscovery",
+    "ComponentRelease",
+    "CveRecord",
     "ConnectorCapability",
     "ConnectorDefinition",
     "EmailToken",
@@ -104,6 +114,7 @@ __all__ = [
     "HostingCredential",
     "Incident",
     "IncidentEvent",
+    "IntelProviderStatus",
     "IncidentEvidence",
     "Invitation",
     "LoginEvent",
@@ -132,6 +143,8 @@ __all__ = [
     "TlsCheck",
     "User",
     "UserSession",
+    "VulnerabilityFinding",
+    "VulnerabilityRecord",
     "WebhookEvent",
     "Website",
     "WebsiteGroup",

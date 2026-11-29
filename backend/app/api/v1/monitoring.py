@@ -169,6 +169,35 @@ def software(
     } for r in rows]}
 
 
+@router.get("/websites/{website_id}/vulnerabilities")
+def vulnerabilities(
+    website_id: uuid.UUID,
+    ctx: TenantContext = Depends(require(P.INVENTORY_READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Detected components with their vulnerability classification, findings (open and remediated) and the status
+    of the intelligence sources."""
+    from app.vulnintel.service import website_report
+
+    return website_report(db, _website(db, ctx, website_id))
+
+
+@router.post("/websites/{website_id}/vulnerabilities/refresh", status_code=202)
+def refresh_vulnerabilities(
+    website_id: uuid.UUID,
+    ctx: TenantContext = Depends(require(P.SCANS_RUN)),
+    db: Session = Depends(get_db),
+) -> dict:
+    from app.vulnintel.service import dispatch_evaluation
+
+    w = _website(db, ctx, website_id)
+    audit.record(db, "website.vulnerability_check_requested", actor=ctx.actor(), tenant_id=ctx.tenant_id,
+                 target_type="website", target_id=w.id)
+    db.commit()
+    dispatch_evaluation(w.id)
+    return {"message": "Vulnerability check started. Results appear here in a minute."}
+
+
 def _changes_query(ctx: TenantContext, website_id, change_type, severity, since, until, q, snapshot_id):
     query = select(FileChange).where(FileChange.tenant_id == ctx.tenant_id)
     if website_id:

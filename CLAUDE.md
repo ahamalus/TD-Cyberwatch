@@ -32,7 +32,8 @@ Production: https://cyberwatch.trustdata.ng (Hyper-V VM behind Cloudflare Tunnel
   sudo -u cyberwatch docker compose up -d --build` (never add the Caddy edge compose file).
 
 ## Current programme
-Follow `docs/SECURITY_PLATFORM_PLAN.md` phase by phase. Verified facts: NVD CVE API 2.0
+Follow `docs/SECURITY_PLATFORM_PLAN.md` phase by phase (Phase 2, vulnerability intelligence in `backend/app/vulnintel`,
+is done). Verified facts: NVD CVE API 2.0
 (`https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=...`; fields `cve.metrics.cvssMetricV31[].cvssData.baseScore/
 baseSeverity`, `cve.descriptions[]`, CISA KEV `cve.cisaExploitAdd/cisaActionDue/cisaRequiredAction/
 cisaVulnerabilityName`). Wordfence docs could not be read from the sandbox (bot check): build its adapter

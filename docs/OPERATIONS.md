@@ -185,13 +185,42 @@ runs in the background (seconds to a few minutes) and is read-only:
    archives: POST requests, plugin/theme scripts, login, XML-RPC, REST API, admin-ajax, plugin/theme upload and
    editor pages. Requests from the attacker's addresses are highlighted.
 3. **Who used the files** and **each attacker address's first requests**, which often show the way in.
-4. **WordPress and plugin versions** against the latest release, and known vulnerabilities when
-   `CW_WORDFENCE_API_KEY` is set (free key from wordfence.com, Wordfence Intelligence).
+4. **WordPress core, plugins and themes** with their vulnerability classification (see *Vulnerability
+   intelligence* below).
 5. **Most likely explanations**, ranked: WordPress login with a valid password, exploited plugin/theme, upload or
    edit through the dashboard, an earlier planted script, or *no web request explains it* (stolen FTP/cPanel
    credentials, another site on the same account). **Add to report** copies the summary into the report.
 
 It can only explain what the logs contain: hosts keep a limited history, so investigate soon after an incident.
+
+### Vulnerability intelligence
+
+Every WordPress core, plugin and theme found by file scans is classified on the website's **Software &
+vulnerabilities** tab: *Vulnerable* (installed version in a known vulnerability's affected range), *Potentially
+vulnerable* (version or range could not be compared), *Unsupported* (closed on wordpress.org), *Outdated*,
+*Information unavailable*, *Remediated* (a vulnerability that no longer applies; kept 30 days), or *No known issues*.
+Findings are kept per vulnerability: open, then remediated with the reason (updated, removed), reopened if the
+vulnerable version comes back.
+
+Sources, each failing on its own (status per source on the tab and at `GET /api/v1/admin/vuln-intel`):
+- **wordpress.org**: latest versions and closed plugins (public, no key).
+- **Wordfence Intelligence**: known vulnerabilities. Needs `CW_WORDFENCE_API_KEY`. Without it, or if the feed is
+  older than `CW_VULN_INTEL_MAX_AGE_HOURS` (72), components show *Information unavailable*, never "safe", and open
+  findings are not closed for lack of data.
+- **NVD**: CVSS and CISA *known exploited* flags for CVEs of open findings. `CW_NVD_API_KEY` is optional (raises the
+  rate limit from 5 to 50 requests per 30 s).
+
+The refresh runs daily at 04:23 UTC on the checks worker (caught up after power cuts) and each website is
+re-evaluated after every file scan. Commands (run in the API container):
+
+```bash
+python -m app.cli wordfence-check   # validate the live Wordfence feed against the adapter; prints PASS/FAIL
+python -m app.cli vuln-refresh      # refresh all sources now and re-classify every website
+python -m app.cli vuln-status       # state of each source
+```
+
+After setting the Wordfence key for the first time, run `wordfence-check`; if it reports FAIL, the feed format
+differs from what the adapter expects: send the output (it contains no key) to the developers.
 
 ### Fixing files (remediation)
 

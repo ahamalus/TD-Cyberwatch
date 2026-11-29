@@ -258,3 +258,19 @@ export function SlaBadge({ state, label, tooltip }: { state: string; label?: str
   const spec = SLA[state] ?? SLA.none;
   return <StatusBadge spec={label ? { ...spec, label: `${label}: ${spec.label}` } : spec} value={state} size="xs" tooltip={tooltip} />;
 }
+
+const COMPONENT_CLASS: Record<string, Spec> = {
+  confirmed_vulnerable: { tone: "threat", icon: IconAlertOctagon, label: "Vulnerable" },
+  potentially_vulnerable: { tone: "amber", icon: IconAlertTriangle, label: "Potentially vulnerable" },
+  unsupported: { tone: "threat", icon: IconBan, label: "Unsupported" },
+  outdated: { tone: "amber", icon: IconClock, label: "Outdated" },
+  unavailable: { tone: "gray", icon: IconShieldQuestion, label: "Information unavailable" },
+  remediated: { tone: "secure", icon: IconCircleCheck, label: "Remediated" },
+  no_known_issues: { tone: "secure", icon: IconShieldCheck, label: "No known issues" },
+};
+
+/** Vulnerability classification of a software component (core, plugin or theme). "No known issues" is only shown
+ * when every source answered; missing information is always shown as "Information unavailable". */
+export function ClassificationBadge({ value, tooltip }: { value: string; tooltip?: ReactNode }) {
+  return <StatusBadge spec={COMPONENT_CLASS[value] ?? COMPONENT_CLASS.unavailable} value={value} tooltip={tooltip} />;
+}

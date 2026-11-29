@@ -58,6 +58,7 @@ def world(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", resolve)
     monkeypatch.setattr(get_settings(), "vendor_checksums_enabled", True)
     monkeypatch.setattr(get_settings(), "wordfence_api_key", "wf-test-key")
+    monkeypatch.setattr(get_settings(), "vuln_intel_enabled", True)
     set_transport_factory(lambda: httpx.MockTransport(fake.handler))
     yield fake
     set_transport_factory(None)
@@ -148,13 +149,3 @@ def test_investigation_needs_the_assigned_engineer_with_a_grant(breached):
     assert r.status_code == 422 and "investigate the site" in r.json()["error"]["message"]
     assert other.get(f"/api/v1/ops/service-desk/{breached['ticket']}/investigations/latest").json() == {
         "investigation": None, "allowed": False}
-
-
-def test_version_ranges():
-    from app.services.investigation import _affected
-
-    assert _affected("1.7.2", [{"from_version": "*", "to_version": "1.7.2", "to_inclusive": True}])
-    assert not _affected("1.7.3", [{"from_version": "*", "to_version": "1.7.2", "to_inclusive": True}])
-    assert not _affected("1.7.2", [{"from_version": "*", "to_version": "1.7.2", "to_inclusive": False}])
-    assert _affected("2.0", [{"from_version": "1.5", "from_inclusive": True, "to_version": "2.1", "to_inclusive": False}])
-    assert not _affected("1.10", [{"from_version": "*", "to_version": "1.9", "to_inclusive": True}]), "1.10 > 1.9"

@@ -278,7 +278,8 @@ def official_file(db: Session, website_id: uuid.UUID, path: str) -> tuple[bytes,
             if path.startswith(base):
                 target = (inst, path[len(base):])
                 break
-        elif path.startswith(inst.root) and not path[len(inst.root):].startswith("wp-content/"):
+        elif inst.product == vendor.CORE and path.startswith(inst.root) \
+                and not path[len(inst.root):].startswith("wp-content/"):
             target = (inst, path[len(inst.root):])
             break
     if target is None or not target[0].version:

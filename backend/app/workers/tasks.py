@@ -148,11 +148,40 @@ def rules_selftest() -> dict:
     return stats
 
 
+@celery_app.task(name="cw.vuln_intel_refresh")
+def vuln_intel_refresh() -> dict:
+    """Daily vulnerability intelligence refresh (app/vulnintel); runs on the checks queue (internet access)."""
+    from app.vulnintel.service import refresh_all
+
+    with platform_session() as s:
+        stats = refresh_all(s)
+        s.commit()
+    _record_scheduler("vuln_intel_refresh", stats)
+    return stats
+
+
+@celery_app.task(name="cw.vuln_evaluate_website")
+def vuln_evaluate_website(website_id: str) -> dict:
+    """Re-classify one website's components now (requested from its Software & vulnerabilities tab)."""
+    import uuid as _uuid
+
+    from app.models import Website
+    from app.vulnintel.service import evaluate_website
+
+    with platform_session() as s:
+        website = s.get(Website, _uuid.UUID(website_id))
+        if website is None:
+            return {"state": "gone"}
+        stats = evaluate_website(s, website, fetch=True)
+        s.commit()
+        return stats
+
+
 # Daily jobs that must not be skipped when the server was off at their scheduled time (power cuts): if the last
 # run is older than this, the catch-up task starts them as soon as the scheduler is running again.
 DAILY_CATCH_UP = {"retention_cleanup": "cw.retention_cleanup", "audit_anchor": "cw.audit_anchor",
-                  "rules_selftest": "cw.rules_selftest"}
-DAILY_QUEUES = {"rules_selftest": "checks"}
+                  "rules_selftest": "cw.rules_selftest", "vuln_intel_refresh": "cw.vuln_intel_refresh"}
+DAILY_QUEUES = {"rules_selftest": "checks", "vuln_intel_refresh": "checks"}
 CATCH_UP_AFTER_HOURS = 26
 
 

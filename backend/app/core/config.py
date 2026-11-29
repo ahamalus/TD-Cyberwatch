@@ -98,9 +98,20 @@ class Settings(BaseSettings):
     # Official file sources for remediation (raw files from the release tags; always checksum-verified).
     wordpress_core_svn_base: str = "https://core.svn.wordpress.org"
     wordpress_plugins_svn_base: str = "https://plugins.svn.wordpress.org"
-    # Optional: Wordfence Intelligence (free API key) for known plugin/theme/core vulnerabilities in investigations.
+    # Vulnerability intelligence (app/vulnintel): daily refresh of the sources below and classification of every
+    # detected component. Off: no outbound calls; components are classified from cached data only.
+    vuln_intel_enabled: bool = True
+    # Wordfence Intelligence (free API key) for known plugin/theme/core vulnerabilities. Without it CyberWatch
+    # reports "vulnerability information unavailable", never "not vulnerable".
     wordfence_api_key: str = ""
     wordfence_feed_url: str = "https://www.wordfence.com/api/intelligence/v2/vulnerabilities/scanner"
+    wordfence_max_feed_mb: int = 400
+    # Cached vulnerability data older than this is treated as unavailable (the daily refresh keeps it fresh).
+    vuln_intel_max_age_hours: int = 72
+    # NVD CVE API 2.0 for CVSS and CISA KEV enrichment (optional key: higher rate limit).
+    nvd_api_key: str = ""
+    nvd_api_base: str = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+    nvd_max_lookups_per_run: int = 60
 
     # Off-server copies of the audit-trail anchor (JSON list, e.g. '["audit@yourcompany.com"]'). Use a mailbox
     # that server administrators cannot alter. Nightly backups also store anchors (see services/audit_anchor.py).

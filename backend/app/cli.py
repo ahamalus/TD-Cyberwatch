@@ -12,6 +12,9 @@
     python -m app.cli health                    # PASS/FAIL report of workers, scheduler, queue, audit
     python -m app.cli send-test-email ADDRESS   # send one email now and explain any SMTP failure
     python -m app.cli rules-selftest            # run the YARA rules over official WordPress releases now
+    python -m app.cli wordfence-check           # validate the live Wordfence Intelligence feed against the adapter
+    python -m app.cli vuln-refresh              # refresh vulnerability intelligence and re-classify every website
+    python -m app.cli vuln-status               # status of the vulnerability intelligence sources
     python -m app.cli anonymise-user EMAIL REASON...  # erasure request (NDPA): de-identify a user account
     python -m app.cli compare-file HOST PATH    # read one file via monitoring and via remediation SFTP; show differences
     python -m app.cli availability-report HOST [DAYS]  # why a website's availability checks fail (by hour/cause)
@@ -505,6 +508,29 @@ def main(argv: list[str]) -> None:
 
         with platform_session() as db:
             print(run_selftest(db))
+    elif cmd == "wordfence-check":
+        from app.vulnintel.checks import check_wordfence
+
+        ok, lines = check_wordfence()
+        print("\n".join(lines))
+        sys.exit(0 if ok else 1)
+    elif cmd == "vuln-refresh":
+        from app.vulnintel.service import refresh_all
+
+        with platform_session() as db:
+            result = refresh_all(db)
+            db.commit()
+        for step, r in result.items():
+            print(f"{step:14} {r}")
+    elif cmd == "vuln-status":
+        from app.vulnintel.service import provider_statuses, vulnerability_data
+
+        with platform_session() as db:
+            for p in provider_statuses(db):
+                print(f"{p['provider']:14} {p['state']:15} last success {p['last_success_at'] or 'never'}  "
+                      f"{p['detail'] or ''}")
+            ok, reason = vulnerability_data(db)
+            print("Vulnerability data: " + ("available" if ok else reason))
     elif cmd == "demo-data":
         if not get_settings().is_synthetic_data_allowed:
             sys.exit("Synthetic demo data is only allowed in development, test or demo environments.")

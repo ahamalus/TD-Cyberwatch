@@ -13,8 +13,8 @@ For a website with malicious or unexpected files, this builds the evidence an en
 3. **Who used the file**: every request to the file's URL; the addresses that used it are the attacker's.
 4. **What those addresses did**: each attacker address's first appearance and first requests, which often show
    the way in.
-5. **Software**: the site's WordPress and plugin versions against the latest release (wordpress.org) and, when
-   ``CW_WORDFENCE_API_KEY`` is set, against the Wordfence Intelligence vulnerability feed.
+5. **Software**: the site's WordPress core, plugin and theme classification from vulnerability intelligence
+   (``app/vulnintel``: latest releases from wordpress.org, known vulnerabilities from Wordfence Intelligence).
 6. **Hypotheses**: plain-language explanations ranked by the evidence found (exploited plugin, WordPress login
    with a guessed or stolen password, admin upload/editor, upload of a script, or nothing in the web logs, which
    points to stolen FTP/cPanel credentials or another site on the same account).
@@ -38,7 +38,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.connectors.base import ConnectorError
-from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.db.base import utcnow
 from app.models import (
@@ -47,10 +46,9 @@ from app.models import (
     HostingAccount,
     Incident,
     Investigation,
-    SoftwareInstall,
     Website,
 )
-from app.monitoring import logs, vendor
+from app.monitoring import logs
 
 log = get_logger("investigation")
 
@@ -189,90 +187,32 @@ def _interesting(e: logs.LogEntry) -> bool:
 # ---------------------------------------------------------------- software
 
 
-def _version_key(v: str | None) -> tuple:
-    parts = re.split(r"[.\-+_]", v or "")
-    return tuple(int(p) if p.isdigit() else -1 for p in parts if p != "")
-
-
-def _get_json(url: str, params: dict | None = None, headers: dict | None = None, max_bytes: int = 2 * 1024 * 1024) -> Any:
-    from app.core.http import pinned_request
-
-    resp = pinned_request("GET", url, allowed_ports=[443], params=params, timeout=30.0, max_body_bytes=max_bytes,
-                          headers={"Accept": "application/json", **(headers or {})})
-    if resp.status_code != 200 or resp.truncated:
-        raise ValueError(f"HTTP {resp.status_code}")
-    return json.loads(resp.body)
-
-
-def _wordfence_feed() -> dict[str, list[dict]] | None:
-    """slug -> vulnerabilities, from the Wordfence Intelligence scanner feed (needs a free API key)."""
-    s = get_settings()
-    if not s.wordfence_api_key:
-        return None
-    doc = _get_json(s.wordfence_feed_url, headers={"Authorization": f"Bearer {s.wordfence_api_key}"},
-                    max_bytes=400 * 1024 * 1024)
-    out: dict[str, list[dict]] = defaultdict(list)
-    for vid, v in (doc.items() if isinstance(doc, dict) else []):
-        for sw in v.get("software") or []:
-            if sw.get("type") in ("plugin", "theme", "core") and sw.get("slug"):
-                out[f"{sw['type']}:{sw['slug']}"].append({
-                    "id": vid, "title": v.get("title"), "cvss": (v.get("cvss") or {}).get("score"),
-                    "rating": (v.get("cvss") or {}).get("rating"), "cve": v.get("cve"),
-                    "ranges": list((sw.get("affected_versions") or {}).values()),
-                    "patched_versions": sw.get("patched_versions") or [],
-                    "reference": (v.get("references") or [None])[0]})
-    return out
-
-
-def _affected(version: str, ranges: list[dict]) -> bool:
-    v = _version_key(version)
-    for r in ranges:
-        lo, hi = r.get("from_version", "*"), r.get("to_version", "*")
-        if lo != "*" and (v < _version_key(lo) or (v == _version_key(lo) and not r.get("from_inclusive", True))):
-            continue
-        if hi != "*" and (v > _version_key(hi) or (v == _version_key(hi) and not r.get("to_inclusive", True))):
-            continue
-        return True
-    return False
-
-
 def _software(db: Session, website: Website, notes: list[str]) -> list[dict[str, Any]]:
-    s = get_settings()
-    installs = db.execute(select(SoftwareInstall).where(SoftwareInstall.website_id == website.id)).scalars().all()
+    """The website's components from vulnerability intelligence (app/vulnintel), refreshed for this run."""
+    from app.vulnintel import service as intel
+
     try:
-        feed = _wordfence_feed()
-    except Exception as exc:  # noqa: BLE001
-        feed = None
-        notes.append(f"Vulnerability feed unavailable ({type(exc).__name__}); only version checks were done.")
-    if feed is None and not s.wordfence_api_key:
-        notes.append("Vulnerability check not configured (set CW_WORDFENCE_API_KEY); versions were compared with the "
-                     "latest releases only.")
-    latest_core = None
+        intel.ensure_fresh(db)
+        intel.evaluate_website(db, website, fetch=True)
+    except Exception as exc:  # noqa: BLE001 - the investigation continues with what is cached
+        notes.append(f"Software check incomplete ({type(exc).__name__}); cached results were used.")
+    report = intel.website_report(db, website)
+    notes += report["notes"]
+    open_by: dict[tuple, list[dict]] = defaultdict(list)
+    for f in report["findings"]:
+        if f["status"] == "open":
+            open_by[(f["product"], f["root"], f["slug"])].append(f)
     out = []
-    for inst in sorted(installs, key=lambda i: (i.product != vendor.CORE, i.root, i.slug))[:80]:
-        kind = "core" if inst.product == vendor.CORE else "plugin"
-        latest = None
-        try:
-            if kind == "core":
-                if latest_core is None:
-                    doc = _get_json(f"{s.wordpress_api_base}/core/version-check/1.7/")
-                    latest_core = (doc.get("offers") or [{}])[0].get("current")
-                latest = latest_core
-            else:
-                doc = _get_json(f"{s.wordpress_api_base}/plugins/info/1.2/",
-                                params={"action": "plugin_information", "request[slug]": inst.slug})
-                latest = doc.get("version") if isinstance(doc, dict) else None
-        except Exception:  # noqa: BLE001 - a missing answer is shown as unknown
-            latest = None
-        vulns = []
-        if feed is not None and inst.version:
-            key = "core:wordpress" if kind == "core" else f"plugin:{inst.slug}"
-            vulns = [{k: v for k, v in x.items() if k != "ranges"} for x in feed.get(key, [])
-                     if _affected(inst.version, x["ranges"])]
-            vulns.sort(key=lambda x: -(x.get("cvss") or 0))
-        out.append({"type": kind, "slug": "wordpress" if kind == "core" else inst.slug, "name": inst.name,
-                    "root": inst.root, "version": inst.version, "latest": latest,
-                    "outdated": bool(latest and inst.version and _version_key(inst.version) < _version_key(latest)),
+    for c in report["components"][:80]:
+        vulns = [{"id": f["external_id"], "title": f["title"], "cvss": f["cvss_score"], "rating": f["severity"],
+                  "cve": f["cve"], "patched_versions": f["patched_versions"],
+                  "reference": (f["references"] or [None])[0], "confidence": f["confidence"],
+                  "known_exploited": f["known_exploited"]}
+                 for f in open_by.get((c["product"], c["root"], c["slug"]), [])]
+        vulns.sort(key=lambda x: -(x.get("cvss") or 0))
+        out.append({"type": c["type"], "slug": "wordpress" if c["type"] == "core" else c["slug"], "name": c["name"],
+                    "root": c["root"], "version": c["version"], "latest": c["latest_version"],
+                    "outdated": c["outdated"], "classification": c["classification"],
                     "vulnerabilities": vulns[:10]})
     return out
 
@@ -288,7 +228,8 @@ def analyse(pivots: list[dict], entries: list[logs.LogEntry], software: list[dic
         by_ip[e.ip].append(e)
     coverage = (entries[0].at, entries[-1].at) if entries else (None, None)
     times = [e.at for e in entries]  # sorted: windows are found by binary search
-    vulnerable = {s["slug"] for s in software if s["type"] == "plugin" and (s["vulnerabilities"] or s["outdated"])}
+    vulnerable = {s["slug"] for s in software if s["type"] in ("plugin", "theme")
+                  and (s["vulnerabilities"] or s["outdated"] or s.get("classification") == "unsupported")}
     attacker_ips: dict[str, set[str]] = defaultdict(set)
     hypotheses: list[dict] = []
     out_pivots = []

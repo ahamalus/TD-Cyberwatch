@@ -38,6 +38,10 @@ celery_app.conf.update(
         "rules-selftest": {
             "task": "cw.rules_selftest", "schedule": crontab(hour=3, minute=41), "options": {"queue": "checks"},
         },
+        # Vulnerability intelligence: Wordfence feed, wordpress.org versions, NVD; then every website is re-classified.
+        "vuln-intel-refresh": {
+            "task": "cw.vuln_intel_refresh", "schedule": crontab(hour=4, minute=23), "options": {"queue": "checks"},
+        },
         # Runs any daily job above that was missed because the server was off (e.g. a power cut).
         "catch-up-daily": {"task": "cw.catch_up_daily", "schedule": 900.0, "options": {"queue": "default"}},
         "subscription-maintenance": {

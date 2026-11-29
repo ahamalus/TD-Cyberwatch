@@ -633,6 +633,33 @@ def admin_health(pc: PlatformContext = Depends(require_platform(P.PLATFORM_HEALT
     return system_health(pc.db)
 
 
+@admin.get("/vuln-intel")
+def vuln_intel_status(pc: PlatformContext = Depends(require_platform(P.PLATFORM_HEALTH_READ))) -> dict:
+    """Status of the vulnerability intelligence sources and the classification totals across all websites."""
+    from app.models import SoftwareInstall, VulnerabilityFinding
+    from app.vulnintel.service import provider_statuses, vulnerability_data
+
+    db = pc.db
+    ok, reason = vulnerability_data(db)
+    classes = dict(db.execute(select(SoftwareInstall.classification, func.count())
+                              .group_by(SoftwareInstall.classification)).all())
+    return {"providers": provider_statuses(db), "vulnerability_data": "available" if ok else "unavailable",
+            "reason": reason, "classifications": {k or "not_evaluated": v for k, v in classes.items()},
+            "open_findings": db.execute(select(func.count()).select_from(VulnerabilityFinding)
+                                        .where(VulnerabilityFinding.status == "open")).scalar_one()}
+
+
+@admin.post("/vuln-intel/refresh", status_code=202)
+def vuln_intel_refresh(pc: PlatformContext = Depends(require_platform(P.PLATFORM_CONFIG_MANAGE))) -> Message:
+    from app.vulnintel.service import dispatch_refresh
+
+    audit.record(pc.db, "admin.vuln_intel_refresh_requested", actor=pc.actor(), target_type="setting",
+                 target_id="vuln_intel")
+    pc.db.commit()
+    dispatch_refresh()
+    return Message(message="Vulnerability intelligence refresh started on the checks worker.")
+
+
 @admin.get("/messaging")
 def messaging(pc: PlatformContext = Depends(require_platform(P.PLATFORM_MESSAGING_MANAGE)), params: PageParams = Depends(),
               status: str = Query("failed", pattern="^(failed|pending|unconfigured|suppressed|sent)$")) -> dict:

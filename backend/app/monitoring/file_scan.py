@@ -801,6 +801,9 @@ def run_file_scan(
             ).all()
         }
         _persist_installs(db, website, vendor_report, complete=result.status == "completed")
+        from app.vulnintel.service import evaluate_after_scan
+
+        evaluate_after_scan(db, website)
     _update_inventory(db, website, snapshot, result, deleted, unverified, vendor_report)
 
     snapshot.compared_to_snapshot_id = prev.id if prev else None

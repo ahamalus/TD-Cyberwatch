@@ -12,9 +12,9 @@ access path CyberWatch does not have yet; see "Dependencies").
 | 1 | Monitoring architecture | Exists | FastAPI + PostgreSQL (row-level security per tenant) + Celery workers/queues, scheduler, per-host concurrency limits, incremental scans, NOC wall, self-alerting | - |
 | 2 | Websites, multi-tenant | Exists | Organisations, roles, RLS, DNS/file ownership verification, managed-service grants | Roles differ in name from the brief (see 14) |
 | 3 | cPanel / SFTP / SSH / WHM | Exists (WHM, SSH simulated only) | Read-only connectors; byte-exact cPanel reads; host-key pinning; separate write login for remediation (SFTP) | Live checks for WHM/SSH |
-| 4 | WordPress detection | Partial | Core and plugin versions from files; checksums from wordpress.org | **Themes not detected**; no "unsupported/closed plugin" status |
-| 5 | Version checks | Partial | Investigation compares core/plugins with latest release | Not persisted; not scheduled; themes missing |
-| 6 | Vulnerability scanning | Partial | Wordfence feed read inside an investigation run only | No persistent vulnerability findings, no classification (outdated vs vulnerable vs unknown), no provider status, no NVD, no scheduled intel refresh |
+| 4 | WordPress detection | Exists (Phase 2) | Core, plugin and theme versions from files; checksums from wordpress.org (core, plugins); closed plugins reported as unsupported | - |
+| 5 | Version checks | Exists (Phase 2) | Latest releases from wordpress.org, persisted per component, refreshed daily and after scans | - |
+| 6 | Vulnerability scanning | Exists (Phase 2) | Wordfence feed cached daily; persisted findings with open/remediated history; six classifications; NVD/CISA KEV enrichment; provider status | Live check of the Wordfence feed on the server (`app.cli wordfence-check`) |
 | 7 | File integrity monitoring | Exists | Full/incremental scans, change types, permissions, baseline approval, content approval, guarded data files | Diff view for changed files (needs stored content: plan E) |
 | 8 | Malware detection | Exists | ClamAV + YARA (self-tested against official WordPress), vendor checksum verification, heuristics, cached verdicts | No per-finding explanation; no entropy/obfuscation scoring; no confidence tiers in the brief's wording |
 | 9 | Suspicious files | Exists | Scripts in uploads, disguised names, double extensions, hidden scripts | - |
@@ -76,7 +76,7 @@ rather than passing it silently.
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Audit and plan (this document) | Done |
-| 2 | Vulnerability intelligence: provider adapters (wordpress.org versions, Wordfence, NVD enrichment) with independent failure, persisted per-site software and vulnerability findings, classification (outdated / confirmed vulnerable / unsupported / potentially vulnerable / unavailable / remediated), theme detection, scheduled refresh, provider status | In progress |
+| 2 | Vulnerability intelligence: provider adapters (wordpress.org versions, Wordfence, NVD enrichment) with independent failure, persisted per-site software and vulnerability findings, classification (outdated / confirmed vulnerable / unsupported / potentially vulnerable / unavailable / remediated), theme detection, scheduled refresh, provider status | Done (2026-11-29): `app/vulnintel`, Software & vulnerabilities tab, `app.cli wordfence-check`; tests in `test_vulnintel.py`. Live Wordfence validation pending the key on the server |
 | 3 | Malware detection: confidence tiers, obfuscation/entropy scoring, persistence checks (section 3), built-in code risk analysis (roadmap A) | Next |
 | 4 | Threat explanations (what/where/why/consequences/fix/can-we-fix/verify; admin and executive views) and website security score with history; cleaned vs secured statuses | |
 | 5 | Remediation engine: plans, Remediation Centre, verification outcomes, permission fixes, quarantine outside web root where possible, component updates (needs F) | |

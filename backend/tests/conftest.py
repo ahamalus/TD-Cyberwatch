@@ -22,6 +22,7 @@ os.environ["CW_TRIAL_DAYS"] = "14"
 os.environ["CW_AVAILABILITY_RETRY_SECONDS"] = "0"  # confirm failures immediately (no 20 s wait)
 # No calls to wordpress.org from tests; tests of checksum verification enable it with a mocked transport.
 os.environ["CW_VENDOR_CHECKSUMS_ENABLED"] = "false"
+os.environ["CW_VULN_INTEL_ENABLED"] = "false"  # vulnerability intelligence: enabled per test with mocked sources
 
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

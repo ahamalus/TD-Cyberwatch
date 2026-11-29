@@ -55,6 +55,7 @@ import {
   SearchInput,
   Section,
 } from "../../components/ui";
+import { SoftwareVulnerabilitiesPanel } from "./Vulnerabilities";
 
 function useWebsites(params: Record<string, string | number | undefined>) {
   const tid = useTenantId();
@@ -421,6 +422,7 @@ export function WebsiteDetailPage() {
           <Tabs.Tab value="overview">Overview</Tabs.Tab>
           <Tabs.Tab value="monitoring">Monitoring settings</Tabs.Tab>
           <Tabs.Tab value="scans">File scans</Tabs.Tab>
+          <Tabs.Tab value="software">Software & vulnerabilities</Tabs.Tab>
           <Tabs.Tab value="availability">Availability & TLS</Tabs.Tab>
           <Tabs.Tab value="settings">Details</Tabs.Tab>
         </Tabs.List>
@@ -489,6 +491,10 @@ export function WebsiteDetailPage() {
 
         <Tabs.Panel value="scans">
           <SnapshotsPanel site={w} onBaseline={refresh} />
+        </Tabs.Panel>
+
+        <Tabs.Panel value="software">
+          <SoftwareVulnerabilitiesPanel websiteId={w.id} />
         </Tabs.Panel>
 
         <Tabs.Panel value="availability">

@@ -37,6 +37,7 @@ log = logging.getLogger(__name__)
 
 CORE = "wordpress-core"
 PLUGIN = "wordpress-plugin"
+THEME = "wordpress-theme"  # detected for vulnerability intelligence; wordpress.org publishes no theme checksums
 
 VERIFIED, MODIFIED, UNEXPECTED = "verified", "modified", "unexpected"
 
@@ -44,9 +45,11 @@ _SLUG = re.compile(r"^[a-z0-9][a-z0-9._-]{0,199}$")
 _VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$")
 _LOCALE = re.compile(r"^[A-Za-z]{2,3}(_[A-Za-z0-9]{2,8}){0,2}$")
 _PLUGIN_FILE = re.compile(r"^(?P<root>(?:.*/)?)wp-content/plugins/(?P<slug>[^/]+)/[^/]+\.php$")
+_THEME_FILE = re.compile(r"^(?P<root>(?:.*/)?)wp-content/themes/(?P<slug>[^/]+)/style\.css$")
 _WP_VERSION = re.compile(rb"""^\s*\$wp_version\s*=\s*['"]([^'"]{1,64})['"]\s*;""", re.M)
 _WP_LOCALE = re.compile(rb"""^\s*\$wp_local_package\s*=\s*['"]([^'"]{1,16})['"]\s*;""", re.M)
 _HEADER = re.compile(rb"^[ \t/*#@]*(Plugin Name|Version)[ \t]*:[ \t]*(.+?)[ \t]*(?:\*/)?\r?$", re.M | re.I)
+_THEME_HEADER = re.compile(rb"^[ \t/*#@]*(Theme Name|Version)[ \t]*:[ \t]*(.+?)[ \t]*(?:\*/)?\r?$", re.M | re.I)
 
 # How long a cached answer is trusted. Published lists never change; "not found" and errors are retried.
 RETRY_NOT_FOUND = timedelta(days=3)
@@ -76,7 +79,7 @@ class WordPressObserver:
 
     def wants(self, path: str) -> bool:
         return path == "wp-includes/version.php" or path.endswith("/wp-includes/version.php") or bool(
-            _PLUGIN_FILE.match(path))
+            _PLUGIN_FILE.match(path)) or bool(_THEME_FILE.match(path))
 
     def observe(self, path: str, data: bytes) -> None:
         try:
@@ -101,10 +104,19 @@ def _parse(path: str, data: bytes) -> Detected | None:
         loc = _WP_LOCALE.search(data)
         return Detected(CORE, "wordpress", path[: -len("wp-includes/version.php")], m.group(1).decode("ascii", "replace"),
                         loc.group(1).decode("ascii", "replace") if loc else None, "WordPress", path)
+    t = _THEME_FILE.match(path)
+    if t:
+        headers: dict[str, str] = {}
+        for h in _THEME_HEADER.finditer(data[:8192]):
+            headers.setdefault(h.group(1).decode().lower(), h.group(2).decode("utf-8", "replace").strip())
+        if "theme name" not in headers:
+            return None
+        return Detected(THEME, t.group("slug"), t.group("root"), (headers.get("version") or "")[:64] or None, None,
+                        headers["theme name"][:200], path)
     m = _PLUGIN_FILE.match(path)
     if not m:
         return None
-    headers: dict[str, str] = {}
+    headers = {}
     for h in _HEADER.finditer(data[:8192]):
         headers.setdefault(h.group(1).decode().lower(), h.group(2).decode("utf-8", "replace").strip())
     if "plugin name" not in headers:
@@ -269,7 +281,7 @@ def verify(entries: dict[str, Any], found: list[Detected], store: ChecksumStore 
 
     # Core first, plugins second: a plugin's own list is more specific than core's bundled copy.
     for det in sorted(found, key=lambda d: (d.product != CORE, d.root, d.slug)):
-        if not det.version:
+        if not det.version or det.product == THEME:
             report.installs.append(InstallReport(det, "no_checksums"))
             continue
         sums = None

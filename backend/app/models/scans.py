@@ -364,7 +364,7 @@ class VendorChecksums(UUIDPk, Base):
 
 
 class SoftwareInstall(UUIDPk, Base):
-    """Software detected on a website during a file scan (WordPress core and plugins)."""
+    """Software detected on a website during a file scan (WordPress core, plugins and themes)."""
 
     __tablename__ = "software_installs"
 
@@ -388,6 +388,13 @@ class SoftwareInstall(UUIDPk, Base):
     files_unexpected: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    # Vulnerability intelligence (app/vulnintel): see models/vulns.py for the classifications.
+    classification: Mapped[str | None] = mapped_column(String(32))
+    classification_detail: Mapped[str | None] = mapped_column(String(1000))
+    latest_version: Mapped[str | None] = mapped_column(String(64))
+    release_status: Mapped[str | None] = mapped_column(String(16))  # see ComponentRelease.status
+    vuln_info: Mapped[str | None] = mapped_column(String(16))  # available | unavailable
+    evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         UniqueConstraint("website_id", "product", "root", "slug", name="uq_software_install"),

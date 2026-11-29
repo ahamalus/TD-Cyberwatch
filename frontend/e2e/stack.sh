@@ -18,6 +18,7 @@ export CW_PUBLIC_BASE_URL="http://localhost:4173"
 export CW_STORAGE_DIR="$STATE/storage"
 export CW_CLAMAV_HOST=
 export CW_VENDOR_CHECKSUMS_ENABLED=false
+export CW_VULN_INTEL_ENABLED=false  # no calls to wordpress.org, Wordfence or NVD from browser tests
 export CW_SMTP_HOST=
 export CW_AVAILABILITY_RETRY_SECONDS=0
 

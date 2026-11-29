@@ -226,16 +226,16 @@ function SoftwarePanel({ websiteId }: { websiteId: string }) {
   return (
     <Card>
       <Text size="sm" c="dimmed" mb="md">
-        WordPress installs and plugins found by file scans. Their files are compared with the official checksums published by wordpress.org: genuine files are not flagged by heuristic rules, and modified or extra files in core directories are reported.
+        WordPress installs, plugins and themes found by file scans. Core and plugin files are compared with the official checksums published by wordpress.org: genuine files are not flagged by heuristic rules, and modified or extra files in core directories are reported.
       </Text>
       <DataTable<SoftwareInstall>
         rows={q.data?.items}
         loading={q.isLoading}
         error={q.error}
         rowKey={(s) => `${s.product}:${s.root}:${s.slug}`}
-        empty={<EmptyState title="No software detected yet" description="WordPress core and plugins are detected during file scans." />}
+        empty={<EmptyState title="No software detected yet" description="WordPress core, plugins and themes are detected during file scans." />}
         columns={[
-          { key: "name", header: "Software", render: (s) => <Text size="sm" fw={600}>{s.product === "wordpress-core" ? "WordPress" : (s.name ?? s.slug)}{s.product === "wordpress-plugin" ? <Text span size="xs" c="dimmed"> plugin</Text> : null}</Text> },
+          { key: "name", header: "Software", render: (s) => <Text size="sm" fw={600}>{s.product === "wordpress-core" ? "WordPress" : (s.name ?? s.slug)}{s.product === "wordpress-plugin" ? <Text span size="xs" c="dimmed"> plugin</Text> : s.product === "wordpress-theme" ? <Text span size="xs" c="dimmed"> theme</Text> : null}</Text> },
           { key: "version", header: "Version", render: (s) => <Text size="sm" className="cw-mono">{s.version ?? "unknown"}{s.locale ? ` (${s.locale})` : ""}</Text> },
           { key: "root", header: "Location", render: (s) => <Text size="sm" className="cw-mono">/{s.root}</Text>, visibleFrom: "sm" },
           {

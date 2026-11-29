@@ -1,5 +1,6 @@
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
 /**
@@ -92,6 +93,12 @@ test("connect hosting, add a website and take a baseline", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Sample site" })).toBeVisible();
 
   await scanAndWait(page);
+  // Software & vulnerabilities tab: no WordPress on the sample site, and the sources are reported, not hidden.
+  await page.getByRole("tab", { name: "Software & vulnerabilities" }).click();
+  await expect(page.getByText("No software detected yet")).toBeVisible();
+  await expect(page.getByText("Information sources")).toBeVisible();
+  const axe = await new AxeBuilder({ page }).include("[role=tabpanel]").withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
+  expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   await page.goto(`${base(page)}/files`);
   await pick(page, "Website", "Sample site");
   await page.getByRole("tab", { name: "File inventory" }).click();
