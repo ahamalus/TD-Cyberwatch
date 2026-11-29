@@ -1,0 +1,119 @@
+# TrustData MetaStudio — development / single-host deployment.
+# Production: see docs/DEPLOYMENT_GUIDE.md (managed MySQL/Redis, S3-compatible storage, separate processing hosts).
+name: metastudio
+
+x-app-env: &app-env
+  APP_ENV: ${APP_ENV:-local}
+  APP_KEY: ${APP_KEY:?set APP_KEY (php artisan key:generate --show)}
+  APP_URL: ${APP_URL:-http://localhost:8080}
+  FRONTEND_URL: ${APP_URL:-http://localhost:8080}
+  APP_DEBUG: ${APP_DEBUG:-false}
+  DB_CONNECTION: mysql
+  DB_HOST: mysql
+  DB_DATABASE: metastudio
+  DB_USERNAME: metastudio
+  DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+  REDIS_HOST: redis
+  SESSION_DRIVER: redis
+  SESSION_SECURE_COOKIE: ${SESSION_SECURE_COOKIE:-false}
+  SANCTUM_STATEFUL_DOMAINS: ${SANCTUM_STATEFUL_DOMAINS:-localhost:8080,localhost}
+  CACHE_STORE: redis
+  QUEUE_CONNECTION: redis
+  PROCESSING_URL: http://processing:8100
+  PROCESSING_TOKEN: ${PROCESSING_TOKEN:?set PROCESSING_TOKEN}
+  PROCESSING_STORAGE_ROOT: /var/lib/metastudio/storage
+  CLAMD_SOCKET: tcp://clamav:3310
+  MAIL_MAILER: ${MAIL_MAILER:-log}
+  PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
+  STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+  STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+  TRUSTED_PROXIES: 172.16.0.0/12
+
+services:
+  web:
+    build: { context: ., dockerfile: docker/web.Dockerfile }
+    ports: ["8080:8080"]
+    depends_on: [app]
+    networks: [edge, backend]
+    restart: unless-stopped
+
+  app:
+    build: { context: ., dockerfile: docker/app.Dockerfile }
+    environment: *app-env
+    volumes: [shared-storage:/var/lib/metastudio/storage]
+    depends_on: { mysql: { condition: service_healthy }, redis: { condition: service_started } }
+    networks: [backend, egress]   # egress: payment gateways, SMTP
+    restart: unless-stopped
+
+  horizon:
+    build: { context: ., dockerfile: docker/app.Dockerfile }
+    command: ["php", "artisan", "horizon"]
+    environment: *app-env
+    volumes: [shared-storage:/var/lib/metastudio/storage]
+    depends_on: [app, processing]
+    networks: [backend, egress]   # egress: webhook delivery, mail
+    restart: unless-stopped
+    stop_grace_period: 120s
+
+  scheduler:
+    build: { context: ., dockerfile: docker/app.Dockerfile }
+    command: ["php", "artisan", "schedule:work"]
+    environment: *app-env
+    volumes: [shared-storage:/var/lib/metastudio/storage]
+    depends_on: [app]
+    networks: [backend, egress]
+    restart: unless-stopped
+
+  processing:
+    build: { context: ., dockerfile: docker/processing.Dockerfile }
+    environment:
+      MS_STORAGE_ROOT: /var/lib/metastudio/storage
+      MS_INTERNAL_TOKEN: ${PROCESSING_TOKEN:?set PROCESSING_TOKEN}
+      MS_AI_PROVIDER: ${MS_AI_PROVIDER:-none}
+      MS_AI_API_KEY: ${MS_AI_API_KEY:-}
+    volumes: [shared-storage:/var/lib/metastudio/storage]
+    # Sandboxing: unprivileged, read-only root FS, no capabilities, bounded resources, internal network only.
+    read_only: true
+    tmpfs: ["/tmp:size=2g,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
+    mem_limit: 6g
+    cpus: 4
+    networks: [backend]   # add the `egress` network only if an external AI provider is enabled
+    restart: unless-stopped
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: metastudio
+      MYSQL_USER: metastudio
+      MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes: [mysql-data:/var/lib/mysql]
+    healthcheck: { test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"], interval: 10s, retries: 10 }
+    networks: [backend]
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis-data:/data]
+    networks: [backend]
+    restart: unless-stopped
+
+  clamav:
+    image: clamav/clamav:1.4
+    networks: [backend, egress]   # needs egress for signature updates (freshclam)
+    restart: unless-stopped
+
+volumes:
+  shared-storage:
+  mysql-data:
+  redis-data:
+
+networks:
+  edge: {}
+  backend: { internal: true }
+  egress: {}
