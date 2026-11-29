@@ -65,5 +65,7 @@ export const theme = createTheme({
     Table: { defaultProps: { verticalSpacing: "sm", horizontalSpacing: "md" } },
     Modal: { defaultProps: { radius: "md", centered: true, overlayProps: { backgroundOpacity: 0.45, blur: 2 } } },
     Tooltip: { defaultProps: { withArrow: true, openDelay: 250, multiline: true, maw: 320 } },
+    // Toasts (notifications.show): the icon-only close button needs an accessible name (WCAG 4.1.2).
+    Notification: { defaultProps: { closeButtonProps: { "aria-label": "Close notification" } } },
   },
 });

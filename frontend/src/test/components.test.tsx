@@ -1,4 +1,4 @@
-import { MantineProvider } from "@mantine/core";
+import { MantineProvider, Notification } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -175,5 +175,16 @@ describe("scanJobDetail", () => {
       .toBe("9,000 files · 0 changes · time limit reached, the next scan continues");
     expect(scanJobDetail({ status: "failed", error_message: "cPanel rejected the API token or username." }))
       .toBe("cPanel rejected the API token or username.");
+  });
+});
+
+describe("toast notifications", () => {
+  it("give the close button an accessible name", () => {
+    render(
+      <MantineProvider theme={theme}>
+        <Notification title="Check requested">Check queued.</Notification>
+      </MantineProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Close notification" })).toBeInTheDocument();
   });
 });

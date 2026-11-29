@@ -160,6 +160,48 @@ test("a simulated compromise opens an incident that can be closed as a false pos
   expect(errors).toEqual([]);
 });
 
+test("a visible toast has no WCAG violations, in light and dark themes", async ({ page }) => {
+  const errors = trackErrors(page);
+  await signIn(page);
+  await page.goto(`${base(page)}/websites`);
+  await page.getByRole("row", { name: /Sample site/ }).click();
+  await expect(page.getByRole("heading", { name: "Sample site" })).toBeVisible();
+  const [, , tenant, , website] = new URL(page.url()).pathname.split("/");
+  const api = `/api/v1/tenants/${tenant}/websites/${website}`;
+  const html = page.locator("html");
+  for (const scheme of ["light", "dark"] as const) {
+    if ((await html.getAttribute("data-mantine-color-scheme")) !== scheme) {
+      await page.getByRole("button", { name: "Toggle colour theme" }).click();
+    }
+    await expect(html).toHaveAttribute("data-mantine-color-scheme", scheme);
+    const before = (await (await page.request.get(api)).json()).last_scan_at;
+    await page.getByRole("button", { name: "Scan files" }).click();
+    const toast = page.locator(".mantine-Notification-root").filter({ hasText: "Check requested" });
+    await expect(toast).toBeVisible();
+    // Hovering pauses auto-close; wait for the enter transition so colours are measured at full opacity.
+    await toast.locator(".mantine-Notification-description").hover();
+    await expect.poll(() => toast.evaluate((el) => {
+      for (let n: Element | null = el; n; n = n.parentElement) if (getComputedStyle(n).opacity !== "1") return false;
+      return true;
+    })).toBe(true);
+    await expect(toast.getByRole("button", { name: "Close notification" })).toBeVisible();
+    // The whole page, not just <main>: the toast is rendered outside it.
+    const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(axe.violations.map((v) => `${scheme} ${v.id}: ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")})`)).toEqual([]);
+    await toast.getByRole("button", { name: "Close notification" }).click();
+    await expect(toast).toHaveCount(0);
+    // Let the scan finish before the next one is requested.
+    await expect.poll(async () => {
+      const w = await (await page.request.get(api)).json();
+      return w.last_scan_at !== before ? w.last_scan_status : "pending";
+    }, { timeout: 90_000, intervals: [1_000] }).toMatch(/completed|partial/);
+  }
+  // Leave the customer theme as it was for later tests.
+  await page.getByRole("button", { name: "Toggle colour theme" }).click();
+  await expect(html).toHaveAttribute("data-mantine-color-scheme", "light");
+  expect(errors).toEqual([]);
+});
+
 test("every customer page renders without errors", async ({ page }) => {
   const errors = trackErrors(page);
   await signIn(page);

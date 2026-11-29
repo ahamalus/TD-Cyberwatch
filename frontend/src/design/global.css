@@ -74,6 +74,12 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Toast description under a title: Mantine uses gray-6 (#868e96, ~3.3:1 on white). Use the dimmed token,
+   which meets 4.5:1 on the toast surface in both schemes. */
+.mantine-Notification-description[data-with-title] {
+  color: var(--mantine-color-dimmed);
+}
+
 [data-mantine-color-scheme="dark"] .mantine-Card-root,
 [data-mantine-color-scheme="dark"] .mantine-Paper-root {
   background-color: var(--cw-surface);
