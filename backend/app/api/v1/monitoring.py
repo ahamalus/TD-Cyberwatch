@@ -170,6 +170,18 @@ def software(
     } for r in rows]}
 
 
+@router.get("/websites/{website_id}/profile")
+def security_profile(
+    website_id: uuid.UUID,
+    ctx: TenantContext = Depends(require(P.WEBSITES_READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Everything about the website's security on one page (printable), with what to do next."""
+    from app.security.profile import website_profile
+
+    return website_profile(db, _website(db, ctx, website_id))
+
+
 @router.get("/websites/{website_id}/security")
 def security(
     website_id: uuid.UUID,

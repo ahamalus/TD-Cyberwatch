@@ -99,6 +99,16 @@ test("connect hosting, add a website and take a baseline", async ({ page }) => {
   await expect(page.getByText(/^Secured: not verified - /)).toBeVisible();
   const overviewAxe = await new AxeBuilder({ page }).include("[role=tabpanel]").withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
   expect(overviewAxe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  // Security profile page and the dashboard's posture section.
+  await page.getByRole("link", { name: "Security profile" }).click();
+  await expect(page.getByRole("heading", { name: "Security profile: Sample site" })).toBeVisible();
+  await expect(page.getByText("What to do next")).toBeVisible();
+  const profileAxe = await new AxeBuilder({ page }).include("main").withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
+  expect(profileAxe.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(" ") + " " + n.html.slice(0, 120)).join(" | ")})`)).toEqual([]);
+  await page.goto(`${base(page)}/overview`);
+  await expect(page.getByText("Security posture")).toBeVisible();
+  await page.goto(`${base(page)}/websites`);
+  await page.getByRole("row", { name: /Sample site/ }).click();
   // Software & vulnerabilities tab: no WordPress on the sample site, and the sources are reported, not hidden.
   await page.getByRole("tab", { name: "Software & vulnerabilities" }).click();
   await expect(page.getByText("No software detected yet")).toBeVisible();

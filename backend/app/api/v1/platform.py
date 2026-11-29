@@ -789,6 +789,24 @@ def request_grant(body: GrantRequestIn, pc: PlatformContext = Depends(require_pl
 # ======================================================================
 
 
+def _platform_posture(db: Session) -> dict:
+    """Security posture across all (non-demo) websites from today's or the latest recorded scores: counts only."""
+    from app.models import SecurityScore
+
+    latest = select(SecurityScore.website_id, func.max(SecurityScore.day).label("day")).group_by(
+        SecurityScore.website_id).subquery()
+    rows = db.execute(select(SecurityScore.grade, SecurityScore.cleaned_status, SecurityScore.secured_status).join(
+        latest, (latest.c.website_id == SecurityScore.website_id) & (latest.c.day == SecurityScore.day)).join(
+        Tenant, Tenant.id == SecurityScore.tenant_id).where(Tenant.is_demo.is_(False))).all()
+    grades: dict[str, int] = {g: 0 for g in ("A", "B", "C", "D", "F")}
+    for g, *_ in rows:
+        if g in grades:
+            grades[g] += 1
+    return {"websites": len(rows), "grades": grades,
+            "infected": sum(1 for _, c, _ in rows if c == "infected"),
+            "not_secured": sum(1 for _, _, s in rows if s == "not_secured")}
+
+
 @ops.get("/overview")
 def ops_overview(pc: PlatformContext = Depends(require_platform(P.OPS_JOBS_READ))) -> dict:
     db = pc.db
@@ -818,6 +836,7 @@ def ops_overview(pc: PlatformContext = Depends(require_platform(P.OPS_JOBS_READ)
         "high_priority_incidents": hi,
         "notification_failures_24h": health["notifications_24h"].get("failed", 0),
         "failing_connections": failing_accounts,
+        "security_posture": _platform_posture(db),
         "workers": health["workers"],
         "queues": health["redis"].get("queues", {}),
         "scheduler": health["scheduler"],

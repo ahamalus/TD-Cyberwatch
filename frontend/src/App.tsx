@@ -60,6 +60,7 @@ const { NotificationsPage } = lazyModule<typeof import("./pages/app/Notification
 const { OverviewPage } = lazyModule<typeof import("./pages/app/Overview")>(() => import("./pages/app/Overview"));
 const { AccountSecurity, SettingsPage } = lazyModule<typeof import("./pages/app/Settings")>(() => import("./pages/app/Settings"));
 const { NewWebsitePage, WebsiteDetailPage, WebsitesPage } = lazyModule<typeof import("./pages/app/Websites")>(() => import("./pages/app/Websites"));
+const { WebsiteProfilePage } = lazyModule<typeof import("./pages/app/Profile")>(() => import("./pages/app/Profile"));
 import { LandingPage } from "./pages/public/Landing";
 import { PrivacyPage } from "./pages/public/Privacy";
 
@@ -300,6 +301,7 @@ export function App() {
         <Route path="websites" element={<WebsitesPage />} />
         <Route path="websites/new" element={<NewWebsitePage />} />
         <Route path="websites/:websiteId" element={<WebsiteDetailPage />} />
+        <Route path="websites/:websiteId/profile" element={<WebsiteProfilePage />} />
         <Route path="hosting" element={<HostingListPage />} />
         <Route path="hosting/new" element={<NewHostingPage />} />
         <Route path="hosting/:accountId" element={<HostingDetailPage />} />

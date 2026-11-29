@@ -159,10 +159,21 @@ class WebsiteOut(BaseModel):
     created_at: datetime
     coverage: dict | None = None
     monitoring: MonitoringConfigIO | None = None
+    # Latest recorded security score: {"score", "grade", "cleaned", "secured", "day"} (None before the first record).
+    security: dict | None = None
 
 
 def _cfg(db: Session, website_id: uuid.UUID) -> MonitoringConfig | None:
     return db.execute(select(MonitoringConfig).where(MonitoringConfig.website_id == website_id)).scalar_one_or_none()
+
+
+def _latest_security(db: Session, website_id: uuid.UUID) -> dict | None:
+    from app.models import SecurityScore
+
+    r = db.execute(select(SecurityScore).where(SecurityScore.website_id == website_id)
+                   .order_by(SecurityScore.day.desc()).limit(1)).scalar_one_or_none()
+    return None if r is None else {"score": r.score, "grade": r.grade, "cleaned": r.cleaned_status,
+                                   "secured": r.secured_status, "day": r.day.isoformat()}
 
 
 def website_out(db: Session, w: Website, detail: bool = False) -> WebsiteOut:
@@ -180,6 +191,7 @@ def website_out(db: Session, w: Website, detail: bool = False) -> WebsiteOut:
         last_availability_status=w.last_availability_status, last_tls_status=w.last_tls_status,
         tls_expires_at=w.tls_expires_at, created_at=w.created_at,
         coverage=website_coverage(db, w, cfg),
+        security=_latest_security(db, w.id),
     )
     if detail and cfg:
         out.monitoring = MonitoringConfigIO.model_validate(cfg, from_attributes=True)

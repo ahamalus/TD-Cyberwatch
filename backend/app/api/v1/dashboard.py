@@ -24,6 +24,7 @@ from app.models import (
     Website,
 )
 from app.models.incidents import OPEN_STATUSES, SEVERITIES
+from app.security.profile import fleet
 from app.services import entitlements
 from app.services.coverage import website_coverage
 
@@ -134,4 +135,5 @@ def dashboard(ctx: TenantContext = Depends(require(P.MONITORING_READ)), db: Sess
                                     "users": ent.get("max_users")},
                          "usage": usage},
         "trends": {"incidents": inc_s, "file_changes": chg_s, "file_scans": scan_s, "availability": av_s},
+        "security": fleet(db, tid),
     }

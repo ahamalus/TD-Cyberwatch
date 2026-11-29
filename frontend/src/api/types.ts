@@ -124,6 +124,7 @@ export interface Website {
   created_at: string;
   coverage: Coverage | null;
   monitoring: MonitoringConfig | null;
+  security?: { score: number | null; grade: string | null; cleaned: string; secured: string; day: string } | null;
 }
 
 export interface Capability {
@@ -353,6 +354,35 @@ export interface Dashboard {
     usage: Record<string, number>;
   };
   trends: Record<string, Record<string, Record<string, number>>>;
+  security?: FleetSecurity;
+}
+
+export interface Recommendation {
+  priority: "urgent" | "high" | "medium" | "low";
+  title: string;
+  why: string;
+  cyberwatch_can_fix: "yes" | "partly" | "no";
+  target: string;
+  website_id?: string;
+  website?: string;
+}
+
+export interface FleetSecurity {
+  average_score: number | null;
+  average_grade: string | null;
+  grades: Record<string, number>;
+  unscored: number;
+  cleaned: Record<string, number>;
+  secured: Record<string, number>;
+  websites: { id: string; name: string; hostname: string; score: number | null; grade: string | null; trend_7d: number | null; cleaned: string; cleaned_label: string; secured: string; top_issue: string | null }[];
+  trend: { day: string; score: number }[];
+  risky_files: Record<string, number>;
+  software: Record<string, number>;
+  open_vulnerabilities: number;
+  open_persistence: number;
+  open_plans: number;
+  open_cases: number;
+  recommendations: Recommendation[];
 }
 
 export interface ThreatExplanation {

@@ -137,3 +137,22 @@ body {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* Printing (security profile, work report): content only, no navigation or buttons. */
+@media print {
+  .mantine-AppShell-navbar,
+  .mantine-AppShell-header,
+  .cw-no-print,
+  button {
+    display: none !important;
+  }
+  .mantine-AppShell-main {
+    padding: 0 !important;
+  }
+  body {
+    background: #fff !important;
+  }
+  .mantine-Card-root {
+    break-inside: avoid;
+  }
+}

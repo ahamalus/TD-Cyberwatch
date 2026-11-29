@@ -193,6 +193,18 @@ runs in the background (seconds to a few minutes) and is read-only:
 
 It can only explain what the logs contain: hosts keep a limited history, so investigate soon after an incident.
 
+### Security dashboard and website profile
+
+The customer **Overview** has a *Security posture* section: average score and grade spread, the 30-day trend, how many
+websites are infected or not secured, vulnerable/unsupported software and open ways back in, every website ranked
+weakest first (score, 7-day change, malware and secured status, main issue) and the most important actions across
+sites. Each website has a **Security profile** (button on the website page; link from the dashboard): score and
+history, how the score is made, cleaned/secured checks, what to do next (priority, why, and whether CyberWatch can do
+it), risky files and ways back in, software issues, open incidents, remediation plan and cases, monitoring coverage
+and recent activity. **Print or save as PDF** prints the page without navigation. The websites list shows each
+website's grade and score. Staff see grade counts and infected/not-secured totals on the Security Operations
+overview (no names).
+
 ### Investigation Centre
 
 Customers (and staff through an access grant) open **Investigations** in the Respond menu:

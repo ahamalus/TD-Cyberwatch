@@ -55,6 +55,7 @@ import {
   SearchInput,
   Section,
 } from "../../components/ui";
+import { GradeBadge } from "../../components/posture";
 import { SecurityPosture } from "./Security";
 import { ThreatsPanel } from "./Threats";
 import { SoftwareVulnerabilitiesPanel } from "./Vulnerabilities";
@@ -154,6 +155,7 @@ export function WebsitesPage() {
                 </Box>
               ),
             },
+            { key: "security", header: "Security", render: (w) => <GradeBadge grade={w.security?.grade ?? null} score={w.security?.score} /> },
             { key: "coverage", header: "Coverage", render: (w) => <HealthBadge state={w.status === "paused" ? "paused" : w.coverage?.overall} tooltip={w.coverage?.reasons.join(" ") || undefined} /> },
             {
               key: "last_scan_at",
@@ -405,6 +407,9 @@ export function WebsiteDetailPage() {
                 )}
               </Button.Group>
             )}
+            <Button variant="light" component={Link} to={`/app/${tid}/websites/${w.id}/profile`}>
+              Security profile
+            </Button>
             {can("websites:manage") &&
               (w.status === "active" ? (
                 <Button variant="subtle" color="gray" leftSection={<IconPlayerPause size={16} />} onClick={() => toggle.mutate("pause")}>
