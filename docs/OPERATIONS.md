@@ -193,6 +193,25 @@ runs in the background (seconds to a few minutes) and is read-only:
 
 It can only explain what the logs contain: hosts keep a limited history, so investigate soon after an incident.
 
+### Security score, cleaned and secured
+
+The website **Overview** shows a 0-100 security score (grade A-F) with the deductions that explain it (Technical) or
+a plain summary (Summary), and a 90-day history (recorded after every scan and daily at 05:11 UTC). Deductions,
+each capped: malicious/risky files (confirmed 40, likely 25, suspicious 8), open persistence findings (critical 20,
+high 12, medium 5), software (vulnerable 15, unsupported 8, potentially vulnerable 5, outdated 2, +10 per
+vulnerability known to be exploited), other open incidents, outage/certificate problems, and an unfinished clean-up
+after a compromise (10). A website never checked has no score.
+
+**Cleaned** and **Secured** are separate. Cleaned: no active malware, confirmed by a scan in the last 8 days (and
+after any fix). Secured: also no vulnerable/outdated software, no persistence findings, and, after a compromise in
+the last 180 days, passwords/keys changed and the entry point identified. Those two cannot be measured: the customer
+or engineer records them with **Confirm steps done** (stored with name, role and date; only confirmations made after
+the compromise count). Cron jobs, administrator accounts and database injections stay *not checked*, so the best
+status today is "Secured: not verified - ... not checked"; CyberWatch never shows "secured" while a check is blocked.
+
+Each incident has an **Explanation**: what, where, why it matters, how to fix, whether CyberWatch can fix it (and
+how), how the fix is verified; the Executive view gives the business impact, the decision needed and the urgency.
+
 ### Malware confidence, code risk and persistence checks
 
 The website's **Threats & persistence** tab lists every file with a finding and how confident it is:

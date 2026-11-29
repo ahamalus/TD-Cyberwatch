@@ -879,6 +879,9 @@ def run_file_scan(
     if snapshot.status in ("completed", "partial"):
         website.last_successful_scan_at = snapshot.completed_at
     pruned = prune_snapshot_entries(db, website)
+    from app.security.posture import record_safely
+
+    record_safely(db, website)  # today's security score reflects this scan
     db.commit()
     return FileScanOutcome(
         snapshot.id,

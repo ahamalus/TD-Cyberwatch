@@ -26,6 +26,7 @@ from app.models import (
 )
 from app.models.incidents import INCIDENT_STATUSES, OPEN_STATUSES
 from app.schemas.common import Message, PageParams, paginate
+from app.security.explain import explain as explain_incident
 from app.services import audit
 from app.services import incidents as svc
 
@@ -130,6 +131,7 @@ def get_incident(incident_id: uuid.UUID, ctx: TenantContext = Depends(require(P.
                            "attempts": n.attempts, "sent_at": n.sent_at, "last_error": n.last_error,
                            "created_at": n.created_at} for n in notifications],
         "allowed_transitions": sorted(svc.TRANSITIONS.get(inc.status, set())),
+        "explanation": explain_incident(inc, evidence),
     })
     return d
 

@@ -240,6 +240,7 @@ export interface IncidentDetail extends Incident {
   }[];
   notifications: { channel: string; recipient: string; status: string; attempts: number; sent_at: string | null; last_error: string | null; created_at: string }[];
   allowed_transitions: string[];
+  explanation?: ThreatExplanation;
 }
 
 export interface FileChange {
@@ -352,4 +353,24 @@ export interface Dashboard {
     usage: Record<string, number>;
   };
   trends: Record<string, Record<string, Record<string, number>>>;
+}
+
+export interface ThreatExplanation {
+  kind: string;
+  technical: {
+    what: string;
+    where: string[];
+    why: string;
+    fix: string[];
+    can_we_fix: { answer: "yes" | "partly" | "no"; how: string };
+    verify: string;
+  };
+  executive: {
+    headline: string;
+    business_impact: string;
+    action_needed: string;
+    urgency: "immediate" | "this_week" | "routine";
+    urgency_text: string;
+    confidence: string;
+  };
 }

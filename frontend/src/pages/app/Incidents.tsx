@@ -41,6 +41,7 @@ import type { Incident, IncidentDetail, Page } from "../../api/types";
 import { fmtDateTime, fmtRelative, humanize, minCharsHint, shortHash } from "../../components/format";
 import { IncidentStatusBadge, SeverityBadge, VerificationBadge } from "../../components/status";
 import { DataTable, EmptyState, ErrorState, KeyValue, LoadingBlock, PageHeader, SearchInput, Section } from "../../components/ui";
+import { IncidentExplanation } from "./IncidentExplanation";
 
 const SEVERITIES = ["critical", "high", "medium", "low", "informational"];
 const CATEGORIES = ["file_integrity", "suspicious_file", "malware", "availability", "tls", "connection", "log_activity", "suspected_compromise", "other"];
@@ -253,6 +254,8 @@ export function IncidentDetailPage() {
                 </Grid.Col>
               </Grid>
             </Section>
+
+            {i.explanation && <IncidentExplanation e={i.explanation} />}
 
             {i.affected_resources.length > 0 && (
               <Section title="Affected resources" description={`${i.affected_resources.length} item(s)`}>

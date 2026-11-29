@@ -177,10 +177,23 @@ def vuln_evaluate_website(website_id: str) -> dict:
         return stats
 
 
+@celery_app.task(name="cw.security_scores")
+def security_scores() -> dict:
+    """Daily security score for every website (history; picks up incident closures, outages, certificates)."""
+    from app.security.posture import record_all
+
+    with platform_session() as s:
+        stats = record_all(s)
+        s.commit()
+    _record_scheduler("security_scores", stats)
+    return stats
+
+
 # Daily jobs that must not be skipped when the server was off at their scheduled time (power cuts): if the last
 # run is older than this, the catch-up task starts them as soon as the scheduler is running again.
 DAILY_CATCH_UP = {"retention_cleanup": "cw.retention_cleanup", "audit_anchor": "cw.audit_anchor",
-                  "rules_selftest": "cw.rules_selftest", "vuln_intel_refresh": "cw.vuln_intel_refresh"}
+                  "rules_selftest": "cw.rules_selftest", "vuln_intel_refresh": "cw.vuln_intel_refresh",
+                  "security_scores": "cw.security_scores"}
 DAILY_QUEUES = {"rules_selftest": "checks", "vuln_intel_refresh": "checks"}
 CATCH_UP_AFTER_HOURS = 26
 

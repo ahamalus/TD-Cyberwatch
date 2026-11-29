@@ -25,10 +25,11 @@ access path CyberWatch does not have yet; see "Dependencies").
 | 14 | Backuply / backups | Missing (site backups) | Platform's own encrypted backups; per-change encrypted copies for undo | No site backup integration; no "recent recoverable backup" check before destructive actions |
 | 15 | Remediation | Partial | Service desk with authorisation and grants; restore official file; quarantine (encrypted copy, deletion from server) with undo; rescan | No remediation plans, no component updates, no permission fixes, no DB/account cleanup, no verification outcomes, no Remediation Centre view |
 | 16 | Audit trail | Exists | Hash-chained, anchored off-server, every action recorded | - |
-| 17 | Threat explanation / AI | Partial | Incident summary + recommended action; investigation hypotheses | No structured explanation (what/where/why/consequences/fix/can-we-fix/verify), no executive view, no AI layer |
+| 17 | Threat explanation / AI | Exists (Phase 4), AI pending | Structured explanation per incident (what/where/why/fix/can-we-fix/verify) in technical and executive views; investigation hypotheses | Optional AI layer (roadmap B) |
 | 18 | Configuration / integrations | Exists | Pydantic settings, health checks | Provider status page for intel sources |
 
-Other brief items: **risk scoring** is per incident only (no website score, no history); **investigations** are
+Other brief items: **risk scoring**: per incident, plus (Phase 4) a website security score with daily history and
+separate cleaned/secured statuses; **investigations** are
 per service request, not a cross-finding Investigation Centre; **reports** exist (PDF/CSV) without security score,
 trends or remediation sections.
 
@@ -78,8 +79,8 @@ rather than passing it silently.
 | 1 | Audit and plan (this document) | Done |
 | 2 | Vulnerability intelligence: provider adapters (wordpress.org versions, Wordfence, NVD enrichment) with independent failure, persisted per-site software and vulnerability findings, classification (outdated / confirmed vulnerable / unsupported / potentially vulnerable / unavailable / remediated), theme detection, scheduled refresh, provider status | Done (2026-11-29): `app/vulnintel`, Software & vulnerabilities tab, `app.cli wordfence-check`; tests in `test_vulnintel.py`. Live Wordfence validation pending the key on the server |
 | 3 | Malware detection: confidence tiers, obfuscation/entropy scoring, persistence checks (section 3), built-in code risk analysis (roadmap A) | Done (2026-11-29): `app/analysis` (code_risk, persistence, service), Threats & persistence tab; tests in `test_threats.py`. False-positive review against WordPress 6.7.1 core, Elementor, Query Monitor, WP-CLI, Action Scheduler, WordPress Importer and WP Super Cache (5,000+ PHP files): no genuine file above Medium except one core installer file (excluded once checksums verify it) |
-| 4 | Threat explanations (what/where/why/consequences/fix/can-we-fix/verify; admin and executive views) and website security score with history; cleaned vs secured statuses | Next |
-| 5 | Remediation engine: plans, Remediation Centre, verification outcomes, permission fixes, quarantine outside web root where possible, component updates (needs F) | |
+| 4 | Threat explanations (what/where/why/consequences/fix/can-we-fix/verify; admin and executive views) and website security score with history; cleaned vs secured statuses | Done (2026-11-29): `app/security` (explain, posture), incident Explanation (technical/executive), Security card on the website overview with score history, cleaned/secured checks and clean-up attestations; tests in `test_security_posture.py` |
+| 5 | Remediation engine: plans, Remediation Centre, verification outcomes, permission fixes, quarantine outside web root where possible, component updates (needs F) | Next |
 | 6 | Investigation Centre across findings | |
 | 7 | Dashboard and website security profile | |
 | 8 | Alerts with explanations, Telegram, reports with score and trends | |

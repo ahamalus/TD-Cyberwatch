@@ -93,6 +93,12 @@ test("connect hosting, add a website and take a baseline", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Sample site" })).toBeVisible();
 
   await scanAndWait(page);
+  // Security posture on the overview: a score once scanned; "secured" is not claimed while checks are blocked.
+  await page.getByRole("tab", { name: "Overview" }).click();
+  await expect(page.getByText(/^Grade [A-F]$/)).toBeVisible();
+  await expect(page.getByText(/^Secured: not verified - /)).toBeVisible();
+  const overviewAxe = await new AxeBuilder({ page }).include("[role=tabpanel]").withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
+  expect(overviewAxe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   // Software & vulnerabilities tab: no WordPress on the sample site, and the sources are reported, not hidden.
   await page.getByRole("tab", { name: "Software & vulnerabilities" }).click();
   await expect(page.getByText("No software detected yet")).toBeVisible();
@@ -129,6 +135,9 @@ test("a simulated compromise opens an incident that can be closed as a false pos
   await expect(incident).toBeVisible();
   await incident.click();
   await expect(page).toHaveURL(/\/incidents\/[0-9a-f-]+$/);
+  await expect(page.getByText("Can CyberWatch fix it?")).toBeVisible();
+  await page.getByText("Executive", { exact: true }).click();
+  await expect(page.getByText("Business impact")).toBeVisible();
   await page.getByLabel(L("Resolution notes")).fill("E2E: planted test file, not a real threat.");
   await page.getByLabel(L("Classify as false positive")).check();
   await page.getByRole("button", { name: "Close" }).click();

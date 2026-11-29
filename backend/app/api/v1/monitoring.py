@@ -170,6 +170,56 @@ def software(
     } for r in rows]}
 
 
+@router.get("/websites/{website_id}/security")
+def security(
+    website_id: uuid.UUID,
+    ctx: TenantContext = Depends(require(P.WEBSITES_READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Security score (with the deductions that explain it and 90-day history), cleaned and secured statuses with
+    each reinfection check, and executive/technical summaries."""
+    from app.security.posture import report
+
+    return report(db, _website(db, ctx, website_id))
+
+
+class AttestationIn(BaseModel):
+    kinds: list[str]
+    note: str | None = None
+    confirm: bool
+
+
+@router.post("/websites/{website_id}/attestations", status_code=201)
+def add_attestations(
+    website_id: uuid.UUID,
+    body: AttestationIn,
+    ctx: TenantContext = Depends(require(P.WEBSITES_MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Record that passwords/keys were changed or the entry point was found (things CyberWatch cannot measure)."""
+    from app.models import SecurityAttestation
+    from app.models.security import ATTESTATION_KINDS
+    from app.security.posture import record_safely
+
+    w = _website(db, ctx, website_id)
+    kinds = sorted(set(body.kinds))
+    if not kinds or any(k not in ATTESTATION_KINDS for k in kinds):
+        raise ValidationFailed("Choose at least one item from the list.")
+    if not body.confirm:
+        raise ValidationFailed("Please confirm that the selected items were done.")
+    role = "engineer" if ctx.user.is_platform_staff else "customer"
+    note = (body.note or "").strip()[:1000] or None
+    for k in kinds:
+        db.add(SecurityAttestation(tenant_id=w.tenant_id, website_id=w.id, kind=k, attested_by=ctx.user.id,
+                                   attester_role=role, note=note))
+    audit.record(db, "website.security_attested", actor=ctx.actor(), tenant_id=ctx.tenant_id, target_type="website",
+                 target_id=w.id, details={"kinds": kinds})
+    db.flush()
+    record_safely(db, w)
+    db.commit()
+    return {"recorded": kinds}
+
+
 @router.get("/websites/{website_id}/threats")
 def threats(
     website_id: uuid.UUID,

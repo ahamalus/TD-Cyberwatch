@@ -45,6 +45,7 @@ from app.models.scans import (
     VendorChecksums,
     WorkerHeartbeat,
 )
+from app.models.security import SecurityAttestation, SecurityScore
 from app.models.threats import CodeAnalysis, PersistenceFinding
 from app.models.vulns import (
     ComponentRelease,
@@ -73,6 +74,8 @@ RLS_TABLES = [
     "vulnerability_findings",
     "code_analyses",
     "persistence_findings",
+    "security_scores",
+    "security_attestations",
     "log_cursors",
     "file_changes",
     "availability_checks",
@@ -138,6 +141,8 @@ __all__ = [
     "RolePermission",
     "ScanJob",
     "SchedulerState",
+    "SecurityAttestation",
+    "SecurityScore",
     "SnapshotError",
     "Subscription",
     "SupportTicket",

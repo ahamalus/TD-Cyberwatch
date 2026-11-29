@@ -3,7 +3,7 @@
  * tabular alternative for screen readers and keyboard users, and uses the
  * restrained semantic palette from the design tokens.
  */
-import { Box, Group, SegmentedControl, Table, Text, useComputedColorScheme } from "@mantine/core";
+import { Box, Group, SegmentedControl, Table, Text, VisuallyHidden, useComputedColorScheme } from "@mantine/core";
 import { useState } from "react";
 import {
   Bar,
@@ -11,6 +11,8 @@ import {
   CartesianGrid,
   Cell,
   Legend,
+  Line,
+  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -152,5 +154,35 @@ export function Donut({ data, label, height = 180 }: { data: { name: string; val
         ))}
       </Box>
     </Group>
+  );
+}
+
+/** Security score over time (0-100), with a table alternative for screen readers. */
+export function ScoreHistory({ data, height = 140 }: { data: { day: string; score: number | null }[]; height?: number }) {
+  const axis = useAxisColors();
+  const points = data.filter((d) => d.score !== null);
+  if (points.length < 2) return <Text size="xs" c="dimmed">The history builds up day by day.</Text>;
+  return (
+    <Box>
+      <Box h={height} aria-hidden>
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={points} margin={{ top: 6, right: 8, bottom: 0, left: -24 }}>
+            <CartesianGrid stroke={axis.grid} vertical={false} />
+            <XAxis dataKey="day" tick={{ fill: axis.text, fontSize: 11 }} tickFormatter={(d: string) => d.slice(5)} />
+            <YAxis domain={[0, 100]} tick={{ fill: axis.text, fontSize: 11 }} />
+            <Tooltip contentStyle={{ background: axis.tooltipBg, border: `1px solid ${axis.tooltipBorder}` }} />
+            <Line type="monotone" dataKey="score" name="Score" stroke={palette.cyberBlue} strokeWidth={2} dot={false} />
+          </LineChart>
+        </ResponsiveContainer>
+      </Box>
+      <VisuallyHidden>
+        <Table>
+          <Table.Caption>Security score by day</Table.Caption>
+          <Table.Tbody>
+            {points.map((p) => <Table.Tr key={p.day}><Table.Td>{p.day}</Table.Td><Table.Td>{p.score}</Table.Td></Table.Tr>)}
+          </Table.Tbody>
+        </Table>
+      </VisuallyHidden>
+    </Box>
   );
 }

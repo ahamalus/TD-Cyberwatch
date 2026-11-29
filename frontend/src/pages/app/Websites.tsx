@@ -55,6 +55,7 @@ import {
   SearchInput,
   Section,
 } from "../../components/ui";
+import { SecurityPosture } from "./Security";
 import { ThreatsPanel } from "./Threats";
 import { SoftwareVulnerabilitiesPanel } from "./Vulnerabilities";
 
@@ -430,6 +431,7 @@ export function WebsiteDetailPage() {
         </Tabs.List>
 
         <Tabs.Panel value="overview">
+          <Box mb="md"><SecurityPosture websiteId={w.id} /></Box>
           <Grid>
             <Grid.Col span={{ base: 12, md: 7 }}>
               <Section title="Monitoring coverage" description="Only verified, enabled checks count as active.">
