@@ -48,6 +48,11 @@ Artisan::command('metastudio:reap-stuck-jobs', function () {
     $this->info("Marked {$n} stuck jobs as failed.");
 })->purpose('Fail jobs whose worker died mid-processing');
 
+Artisan::command('metastudio:purge-stale-chunks', function (\App\Services\ChunkedUploadService $uploads) {
+    $this->info('Removed '.$uploads->purgeStale().' abandoned chunked uploads.');
+})->purpose('Delete abandoned chunked-upload sessions');
+
+Schedule::command('metastudio:purge-stale-chunks')->hourly();
 Schedule::command('metastudio:purge-expired')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('metastudio:reap-stuck-jobs')->everyTenMinutes();
 Schedule::command('metastudio:expire-subscriptions')->hourly();

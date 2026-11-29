@@ -175,6 +175,7 @@ export interface UploadHandle {
  * POST /api/v1/files multipart field `file`, optional `workspace`.
  */
 export function uploadFile(file: File, onProgress: (fraction: number) => void, workspace?: string | null): UploadHandle {
+  if (file.size > CHUNKED_THRESHOLD) return uploadFileChunked(file, onProgress)
   const xhr = new XMLHttpRequest()
   const promise = (async () => {
     await ensureCsrf()
@@ -227,4 +228,99 @@ export function triggerDownload(url: string) {
   document.body.appendChild(a)
   a.click()
   a.remove()
+}
+
+/** Files above this size use resumable chunked upload (POST /uploads → PUT chunks → complete). */
+export const CHUNKED_THRESHOLD = 20 * 1024 * 1024
+
+interface UploadSession {
+  upload_id: string
+  chunk_size: number
+  total_chunks: number
+  received_chunks: number[]
+  complete: boolean
+}
+
+const sessionKey = (f: File) => `ms-upload:${f.name}:${f.size}:${f.lastModified}`
+
+function rememberSession(f: File, id: string | null) {
+  try {
+    if (id) localStorage.setItem(sessionKey(f), id)
+    else localStorage.removeItem(sessionKey(f))
+  } catch {
+    /* storage unavailable: resume simply restarts */
+  }
+}
+
+function recallSession(f: File): string | null {
+  try {
+    return localStorage.getItem(sessionKey(f))
+  } catch {
+    return null
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * Resumable upload: chunks are retried individually (3 attempts with backoff) and an interrupted upload of the same
+ * file resumes from the chunks the server already holds.
+ */
+export function uploadFileChunked(file: File, onProgress: (fraction: number) => void): UploadHandle {
+  const ctrl = new AbortController()
+  const promise = (async () => {
+    let session: UploadSession | null = null
+    const previous = recallSession(file)
+    if (previous) {
+      try {
+        session = await request<UploadSession>('GET', `/uploads/${previous}`, { signal: ctrl.signal })
+      } catch {
+        session = null
+      }
+    }
+    if (!session) {
+      session = await request<UploadSession>('POST', '/uploads', { body: { name: file.name, size: file.size }, signal: ctrl.signal })
+      rememberSession(file, session.upload_id)
+    }
+    const done = new Set(session.received_chunks)
+    onProgress(done.size / session.total_chunks)
+    for (let i = 0; i < session.total_chunks; i++) {
+      if (done.has(i)) continue
+      const blob = file.slice(i * session.chunk_size, Math.min(file.size, (i + 1) * session.chunk_size))
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await ensureCsrf()
+          const res = await fetch(`/api/v1/uploads/${session.upload_id}/chunks/${i}`, {
+            method: 'PUT',
+            body: blob,
+            credentials: 'include',
+            signal: ctrl.signal,
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/octet-stream',
+              'X-Requested-With': 'XMLHttpRequest',
+              'X-XSRF-TOKEN': readCookie('XSRF-TOKEN') ?? '',
+            },
+          })
+          if (!res.ok) {
+            const data = await res.json().catch(() => null)
+            const err = parseApiError(res.status, data)
+            if (res.status < 500 && res.status !== 419 && res.status !== 429) throw Object.assign(err, { fatal: true })
+            throw err
+          }
+          break
+        } catch (e) {
+          if ((e as Error)?.name === 'AbortError' || (e as { fatal?: boolean }).fatal || attempt >= 3) throw e
+          await sleep(1000 * 2 ** attempt)
+        }
+      }
+      done.add(i)
+      onProgress(Math.min(0.99, done.size / session.total_chunks))
+    }
+    const result = await request<{ data: FileResource }>('POST', `/uploads/${session.upload_id}/complete`, { signal: ctrl.signal })
+    rememberSession(file, null)
+    onProgress(1)
+    return result.data
+  })()
+  return { promise, abort: () => ctrl.abort() }
 }

@@ -88,6 +88,11 @@ organisations: [{uuid, name, role}], is_admin }`
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/files` | `multipart/form-data` field `file`; optional `workspace` uuid. Returns `201 { data: File }`. Size limit by plan → `413`. Executables/unknown → `415`. |
+| POST | `/uploads` | **Resumable chunked upload** (recommended > 20 MB): `{ name, size }` → `201 { upload_id, chunk_size, total_chunks, received_chunks, complete }` (plan size limit enforced up front → `413`) |
+| PUT | `/uploads/{id}/chunks/{index}` | raw body (`application/octet-stream`), exactly `chunk_size` bytes (last chunk: remainder); any order; idempotent |
+| GET | `/uploads/{id}` | status for resuming (`received_chunks`) |
+| POST | `/uploads/{id}/complete` | assembles and runs the full ingest pipeline → `201 { data: File }`; `409 upload_incomplete` with `missing_chunks` |
+| DELETE | `/uploads/{id}` | abandon (also purged automatically after 24 h) |
 | GET | `/files` | `?kind=upload|result&q=&format=&page=` |
 | GET | `/files/{uuid}` | includes `metadata` summary when extracted, `versions` |
 | DELETE | `/files/{uuid}` | soft delete + storage purge |

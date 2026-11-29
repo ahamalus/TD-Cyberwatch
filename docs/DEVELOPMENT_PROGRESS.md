@@ -55,6 +55,12 @@ redaction (email absent, content kept), typed e-signature (signature text presen
 verified), batch of 3 PDFs (ZIP), signature request → public signer → completed with audit trail — **10/10 passed**.
 Bug fixed: signature detail page crashed rendering object-valued audit details (now formatted key: value, hashes shortened).
 
+## Session 2 (cont.) — chunked uploads
+Added `ChunkedUploadService`, `ChunkedUploadController`, routes, hourly purge command; `FileIngestService::ingestPath()`
+refactor (single pipeline). Tests: `ChunkedUploadTest` (2 tests: out-of-order + resume + wrong-size + idempotent retry +
+SHA-256 equality; plan limit, cross-user isolation, executable rejected after assembly). Browser: 67 MB PDF uploaded as
+14 chunks through the UI, stored SHA-256 identical to source, analysis job completed.
+
 ### Next tasks
 1. Run CI on GitHub (image builds, MySQL suite) and fix anything environment-specific.
 2. Configure an AI provider key in staging and run the AI tools live; configure Paystack/Stripe test keys and run checkout.

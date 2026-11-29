@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BatchController;
 use App\Http\Controllers\Api\V1\BillingController;
+use App\Http\Controllers\Api\V1\ChunkedUploadController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\DeveloperController;
 use App\Http\Controllers\Api\V1\DownloadController;
@@ -60,6 +61,11 @@ Route::prefix('v1')->group(function () {
         Route::get('dashboard', DashboardController::class);
 
         Route::middleware('throttle:uploads')->post('files', [FileController::class, 'store']);
+        Route::middleware('throttle:uploads')->post('uploads', [ChunkedUploadController::class, 'init']);
+        Route::get('uploads/{id}', [ChunkedUploadController::class, 'show']);
+        Route::put('uploads/{id}/chunks/{index}', [ChunkedUploadController::class, 'chunk'])->whereNumber('index')->middleware('throttle:1200,1');
+        Route::post('uploads/{id}/complete', [ChunkedUploadController::class, 'complete']);
+        Route::delete('uploads/{id}', [ChunkedUploadController::class, 'destroy']);
         Route::get('files', [FileController::class, 'index']);
         Route::get('files/{uuid}', [FileController::class, 'show']);
         Route::delete('files/{uuid}', [FileController::class, 'destroy']);

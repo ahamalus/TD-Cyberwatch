@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.0] — 2026-11-29
+### Added
+- Resumable chunked uploads (`/api/v1/uploads`): 5 MB chunks, out-of-order and idempotent, resume after interruption,
+  plan limit checked before any bytes are accepted, assembled files go through the identical ingest/security pipeline;
+  stale sessions purged hourly. The SPA uses it automatically for files > 20 MB with per-chunk retry.
+- Browser E2E flows (`tests/e2e`) for editors, batch and the signature workflow.
+### Fixed
+- Signature detail page crashed on object-valued audit details; job steps marked `done` now render as complete.
+
 ## [0.1.0] — 2026-11-29 — Foundation release
 ### Added
 - Processing service (FastAPI) with 102 operations: metadata (extract/edit/remove/compare/copy/export/schema),

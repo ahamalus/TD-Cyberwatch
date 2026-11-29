@@ -24,16 +24,30 @@ class FileIngestService
         if (! $upload->isValid()) {
             throw new ApiException('The upload did not complete. Please try again.', 'upload_failed', 422);
         }
+
+        $this->assertSizeAllowed((int) $upload->getSize(), $user, $sandbox); // reject early on declared size
+
+        return $this->ingestPath($upload->getRealPath(), $upload->getClientOriginalName(), $user, $sandbox, $apiKeyId);
+    }
+
+    /** Ensure a declared size is allowed before any bytes are accepted (used by chunked uploads). */
+    public function assertSizeAllowed(int $size, User $user, bool $sandbox = false): void
+    {
         $max = $this->plans->maxUploadBytes($user, $sandbox);
-        if ($upload->getSize() > $max) {
+        if ($size > $max) {
             throw new ApiException('This file exceeds your plan\'s '.round($max / 1048576).' MB limit.', 'file_too_large', 413,
                 ['max_bytes' => $max]);
         }
-        if ($upload->getSize() === 0) {
+        if ($size <= 0) {
             throw new ApiException('The file is empty.', 'invalid_file', 422);
         }
+    }
 
-        $tmp = $upload->getRealPath();
+    /** The single secure ingest pipeline for a file already on local disk (multipart temp file or assembled chunks). */
+    public function ingestPath(string $tmp, string $originalName, User $user, bool $sandbox = false, ?int $apiKeyId = null): StoredFile
+    {
+        $this->assertSizeAllowed((int) filesize($tmp), $user, $sandbox);
+
         $det = FileTypeDetector::detect($tmp);
         if ($det['family'] === 'executable' || in_array($det['format'], config('metastudio.uploads.blocked_formats'), true)) {
             throw new ApiException('Executable files and scripts cannot be uploaded.', 'unsupported_format', 415);
@@ -41,14 +55,14 @@ class FileIngestService
 
         $scan = $this->scanner->scan($tmp);
         if ($scan['status'] === 'infected') {
-            AuditLogger::log('file.malware_blocked', null, ['signature' => $scan['signature'], 'name' => $upload->getClientOriginalName()], $user);
+            AuditLogger::log('file.malware_blocked', null, ['signature' => $scan['signature'], 'name' => $originalName], $user);
             throw new ApiException('This file was blocked because it contains malware ('.$scan['signature'].').', 'malware_detected', 422);
         }
         if ($scan['status'] === 'error' && config('metastudio.malware.fail_closed')) {
             throw new ApiException('Malware scanning is temporarily unavailable. Please try again later.', 'scanner_unavailable', 503);
         }
 
-        $name = Filename::sanitize($upload->getClientOriginalName());
+        $name = Filename::sanitize($originalName);
         $uuid = (string) Str::uuid();
         $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
         $relative = 'uploads/'.now()->format('Y/m/d').'/'.$uuid.'/original'.($ext ? '.'.preg_replace('/[^a-z0-9]/', '', $ext) : '');

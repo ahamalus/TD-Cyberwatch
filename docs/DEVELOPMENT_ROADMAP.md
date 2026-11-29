@@ -17,7 +17,7 @@ Status legend: ✅ done (tested) · 🟡 partial · ⬜ not started. Detailed pe
 
 ## Next priorities
 1. CI pipeline building and scanning images; staging environment; Playwright E2E across the SPA.
-2. S3-compatible object storage driver (presigned uploads/downloads, lifecycle rules) and chunked resumable uploads.
+2. S3-compatible object storage driver (presigned uploads/downloads, lifecycle rules). *(Chunked resumable uploads: done.)*
 3. RFC 3161 timestamping + LTV for digital signatures; configurable trust roots.
 4. Billing: proration, tax (VAT/WHT by country), dunning emails, PDF invoices, customer portal.
 5. Server-Sent Events for job progress; per-operation queue routing to dedicated processing pools.

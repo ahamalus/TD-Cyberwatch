@@ -41,7 +41,6 @@ Honest record of what is limited, approximate, dependent on third parties, or no
 * **Recurring billing** is gateway-managed only when plan codes (`gateway_plan_codes`) are configured; otherwise each
   checkout buys one period and renewal is manual. Upgrades/downgrades are immediate without proration.
 * **Storage** is a shared POSIX volume; native S3 object storage with presigned URLs is on the roadmap.
-* **Chunked/resumable uploads** are not implemented (single multipart request, streamed through Nginx).
 * **Real-time updates** use polling (~1 s), not SSE/WebSockets.
 * **Workspaces**: organisation-level sharing is implemented; per-workspace membership tables exist but the UI/API
   for multiple workspaces per organisation is not yet exposed.
