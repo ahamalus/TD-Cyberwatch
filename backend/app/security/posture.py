@@ -206,8 +206,20 @@ def compute(db: Session, website: Website) -> dict[str, Any]:
         FileInventoryItem.website_id == website.id, FileInventoryItem.state == "present",
         FileInventoryItem.threat_tier.in_(["confirmed", "likely", "suspicious"]))).all()
     w = {"confirmed": 40, "likely": 25, "suspicious": 8}
-    comps.append(_component("malware", "Malicious or risky code", sum(w[t] for _, t in files), 60,
-                            [f"{p} ({t})" for p, t in files], f"{len(files)} file(s) with findings"))
+    tiered = {p for p, _ in files}
+    # Open serious malware incidents about files that have no tier (e.g. no longer in the inventory, or found by
+    # another engine): an infected site must never keep a high score.
+    loose = []
+    for title, res in db.execute(select(Incident.title, Incident.affected_resources).where(
+            Incident.website_id == website.id, Incident.status.in_(OPEN_STATUSES),
+            Incident.detection_source.in_(MALWARE_SOURCES), Incident.severity.in_(["critical", "high"]))).all():
+        paths = {r.get("path") for r in res or [] if isinstance(r, dict) and r.get("path")}
+        if not paths & tiered:
+            loose.append(title)
+    comps.append(_component("malware", "Malicious or risky code", sum(w[t] for _, t in files) + 25 * len(loose), 60,
+                            [f"{p} ({t})" for p, t in files] + loose[:5],
+                            f"{len(files)} file(s) with findings" + (f", {len(loose)} open malware incident(s)"
+                                                                     if loose else "")))
     pf = db.execute(select(PersistenceFinding.title, PersistenceFinding.path, PersistenceFinding.severity).where(
         PersistenceFinding.website_id == website.id, PersistenceFinding.status == "open")).all()
     w = {"critical": 20, "high": 12, "medium": 5, "low": 0}
@@ -245,9 +257,19 @@ def compute(db: Session, website: Website) -> dict[str, Any]:
             "reason": None}
 
 
+SCORE_DROP_POINTS = 10
+
+
 def record(db: Session, website: Website) -> dict[str, Any]:
-    """Compute and store today's score (the day's latest computation wins)."""
+    """Compute and store today's score (the day's latest computation wins). A fall of ``SCORE_DROP_POINTS`` or more
+    since the last earlier record raises a ``score_drop`` alert (once per website per day)."""
     r = compute(db, website)
+    prev = db.execute(select(SecurityScore).where(SecurityScore.website_id == website.id,
+                                                  SecurityScore.day < utcnow().date(),
+                                                  SecurityScore.score.is_not(None))
+                      .order_by(SecurityScore.day.desc()).limit(1)).scalar_one_or_none()
+    if prev is not None and r["score"] is not None and prev.score - r["score"] >= SCORE_DROP_POINTS:
+        _alert_score_drop(db, website, prev, r)
     values = {"score": r["score"], "grade": r["grade"], "components": r["components"],
               "cleaned_status": r["cleaned"]["status"], "secured_status": r["secured"]["status"],
               "computed_at": utcnow()}
@@ -255,6 +277,26 @@ def record(db: Session, website: Website) -> dict[str, Any]:
                                            **values)
     db.execute(stmt.on_conflict_do_update(constraint="uq_security_score_day", set_=values))
     return r
+
+
+def _alert_score_drop(db: Session, website: Website, prev: SecurityScore, r: dict[str, Any]) -> None:
+    from app.core.config import get_settings
+    from app.security.profile import recommendations
+    from app.services.notifications import route_event
+
+    reasons = [f"{c['label']} (-{c['deduction']})" for c in sorted(r["components"], key=lambda c: -c["deduction"])
+               if c["deduction"]][:3]
+    todo = [x["title"] for x in recommendations(db, website, limit=3)]
+    body = (f"The security score of {website.name} fell from {prev.score} ({prev.grade}) on {prev.day:%d %b} to "
+            f"{r['score']} ({r['grade']}) today.\n\n"
+            + (f"Main reasons: {'; '.join(reasons)}.\n\n" if reasons else "")
+            + (("What to do next:\n" + "\n".join(f"  - {t}" for t in todo) + "\n\n") if todo else "")
+            + f"Malware: {r['cleaned']['label']}. {r['secured']['label']}.")
+    link = f"{get_settings().public_base_url}/app/{website.tenant_id}/websites/{website.id}/profile"
+    route_event(db, tenant_id=website.tenant_id, website=website, event_type="score_drop",
+                severity="high" if r["grade"] in ("D", "F") else "medium",
+                subject=f"Security score of {website.name} dropped to {r['score']} ({r['grade']})",
+                body=body, key=f"score_drop:{website.id}:{utcnow().date()}", link=link)
 
 
 def record_safely(db: Session, website: Website) -> None:

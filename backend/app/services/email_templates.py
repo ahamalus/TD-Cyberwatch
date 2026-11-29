@@ -179,7 +179,7 @@ def _incident(subject: str, p: dict[str, Any]) -> str:
         f'<div style="height:1px;background:{panel_line};margin:14px 0 4px 0;line-height:1px;font-size:1px;">&nbsp;</div>'
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{_rows(facts, panel_line)}</table>'
         f'</td></tr></table>'
-        f'{action}'
+        f'{_explain(p) or action}'
         f'{_button(str(p["link"]), "Review security alert", "View the full details in your CyberWatch dashboard") if p.get("link") else ""}'
         f'<p style="margin:0 0 16px 0;{FONT}font-size:12px;line-height:1.55;color:{MUTED};">If this change was '
         f'authorised, review it and approve it in CyberWatch. Do not approve changes until they have been verified. '
@@ -187,6 +187,35 @@ def _incident(subject: str, p: dict[str, Any]) -> str:
         f'on your server.</p>'
     )
     return _frame(subject, str(p.get("summary", ""))[:140], "SECURITY", inner)
+
+
+CAN_FIX = {"yes": ("#e8f6ee", "#14653a", "CyberWatch can fix this for you"),
+           "partly": ("#fdf6e5", "#654606", "CyberWatch can do part of this"),
+           "no": ("#f1f5f9", "#334155", "Your web team or host fixes this")}
+
+
+def _explain(p: dict[str, Any]) -> str:
+    """Why it matters, what to do, whether CyberWatch can fix it, how the fix is confirmed (security/explain.py)."""
+    if not p.get("why") and not p.get("fix_steps"):
+        return ""
+    steps = "".join(f'<li style="margin:0 0 4px 0;">{_linkify(_e(f))}</li>' for f in (p.get("fix_steps") or [])[:5])
+    bg, fg, label = CAN_FIX.get(str(p.get("can_fix")), CAN_FIX["no"])
+    return (
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px 0;">'
+        '<tr><td style="border-left:4px solid #0f63db;background:#eef4ff;border-radius:8px;padding:13px 16px;">'
+        + (f'<div style="{FONT}font-size:11px;font-weight:700;letter-spacing:.06em;color:#0b4fb3;margin-bottom:4px;">'
+           f'WHY IT MATTERS</div><div style="{FONT}font-size:14px;line-height:1.55;color:{TEXT};margin-bottom:10px;">'
+           f'{_e(p.get("why", ""))} <strong>{_e(p.get("urgency", ""))}</strong></div>' if p.get("why") else "")
+        + (f'<div style="{FONT}font-size:11px;font-weight:700;letter-spacing:.06em;color:#0b4fb3;margin-bottom:4px;">'
+           f'WHAT TO DO</div><ol style="margin:0 0 10px 18px;padding:0;{FONT}font-size:14px;line-height:1.55;'
+           f'color:{TEXT};">{steps}</ol>' if steps else "")
+        + f'<div style="display:inline-block;padding:4px 10px;border-radius:999px;background:{bg};{FONT}font-size:12px;'
+          f'font-weight:700;color:{fg};">{_e(label)}</div>'
+        + (f'<div style="{FONT}font-size:13px;line-height:1.5;color:{MUTED};margin-top:6px;">{_e(p.get("can_fix_how", ""))}'
+           f'</div>' if p.get("can_fix_how") else "")
+        + (f'<div style="{FONT}font-size:13px;line-height:1.5;color:{MUTED};margin-top:8px;"><strong>How the fix is '
+           f'confirmed:</strong> {_e(p.get("verify", ""))}</div>' if p.get("verify") else "")
+        + '</td></tr></table>')
 
 
 _LABELS = (("/verify-email", "Verify email address"), ("/reset-password", "Reset password"),

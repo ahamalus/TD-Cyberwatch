@@ -86,8 +86,43 @@ function ProfilePanel() {
         <TextInput label="Mobile number (international format)" placeholder="+2348012345678" value={phone} onChange={(e) => setPhone(e.currentTarget.value)} />
         <Switch label="I consent to receive security alerts on WhatsApp" description="You can withdraw consent at any time." checked={wa} onChange={(e) => setWa(e.currentTarget.checked)} />
         <Button w="fit-content" onClick={() => save.mutate()} loading={save.isPending}>Save profile</Button>
+        <TelegramConnect />
       </Stack>
     </Card>
+  );
+}
+
+/** Connect the person's own Telegram chat for alerts (one-time link to the CyberWatch bot). */
+export function TelegramConnect() {
+  const me = useMe();
+  const refresh = useRefreshMe();
+  const connected = Boolean(me.data?.preferences?.telegram_connected);
+  const [link, setLink] = useState<{ url: string; bot: string; expires_in_minutes: number } | null>(null);
+  const start = useMutation({ mutationFn: () => api.post<{ url: string; bot: string; expires_in_minutes: number }>("/auth/me/telegram"), onSuccess: setLink, onError });
+  const stop = useMutation({ mutationFn: () => api.del("/auth/me/telegram"), onSuccess: () => { setLink(null); ok("Telegram disconnected."); refresh(); }, onError });
+  return (
+    <Stack gap={6} mt="sm">
+      <Text fw={600} size="sm">Telegram alerts</Text>
+      {connected ? (
+        <Group gap="xs">
+          <Text size="sm">Connected{me.data?.preferences?.telegram_linked_at ? ` since ${new Date(String(me.data.preferences.telegram_linked_at)).toLocaleDateString()}` : ""}. Alert policies that include Telegram reach you there.</Text>
+          <Button size="xs" variant="subtle" color="gray" loading={stop.isPending} onClick={() => stop.mutate()}>Disconnect</Button>
+        </Group>
+      ) : link ? (
+        <Stack gap={4}>
+          <Text size="sm">Open the link on a device with Telegram and press <b>Start</b> in the chat with {link.bot}. The link works once, for {link.expires_in_minutes} minutes.</Text>
+          <Group gap="xs">
+            <Button size="xs" component="a" href={link.url} target="_blank" rel="noopener noreferrer">Open Telegram</Button>
+            <Button size="xs" variant="default" onClick={() => refresh()}>I pressed Start</Button>
+          </Group>
+        </Stack>
+      ) : (
+        <Group gap="xs">
+          <Text size="sm" c="dimmed">Receive security alerts in Telegram.</Text>
+          <Button size="xs" variant="light" loading={start.isPending} onClick={() => start.mutate()}>Connect Telegram</Button>
+        </Group>
+      )}
+    </Stack>
   );
 }
 

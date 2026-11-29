@@ -131,6 +131,8 @@ def _resolve_targets(db: Session, policy: AlertPolicy, recipients: list[AlertRec
                 targets.append(Target("email", u.email))
             if "whatsapp" in policy.channels and u.phone and u.preferences.get("whatsapp_opt_in"):
                 targets.append(Target("whatsapp", u.phone))
+            if "telegram" in policy.channels and (u.preferences or {}).get("telegram_chat_id"):
+                targets.append(Target("telegram", str(u.preferences["telegram_chat_id"])))
         if r.email and "email" in policy.channels:
             targets.append(Target("email", r.email.lower()))
         if r.whatsapp_number and "whatsapp" in policy.channels and r.whatsapp_opt_in_at:
@@ -162,7 +164,8 @@ INCIDENT_HEADLINES = {
 }
 
 
-def render_incident(incident: Incident, website: Website | None, tenant: Tenant, reason: str) -> tuple[str, str, dict[str, str]]:
+def render_incident(incident: Incident, website: Website | None, tenant: Tenant, reason: str,
+                    explanation: dict[str, Any] | None = None) -> tuple[str, str, dict[str, str]]:
     settings = get_settings()
     sev = SEVERITY_LABEL[incident.severity]
     site = website.name if website else "Platform"
@@ -179,8 +182,8 @@ def render_incident(incident: Incident, website: Website | None, tenant: Tenant,
         f"Category: {incident.category.replace('_', ' ')}\n"
         f"Detected: {incident.first_detected_at:%Y-%m-%d %H:%M} UTC\n\n"
         f"{incident.summary}\n\n"
-        f"Recommended action: {incident.recommended_action}\n\n"
-        f"View the incident: {link}\n\n"
+        + (_explanation_text(explanation) if explanation else f"Recommended action: {incident.recommended_action}\n\n")
+        + f"View the incident: {link}\n\n"
         "Findings are produced by automated monitoring and may require human verification. "
         f"{settings.product_name} does not guarantee detection of every threat.{demo}\n\n"
         f"— {settings.product_name}, {settings.company_name}"
@@ -204,7 +207,48 @@ def render_incident(incident: Incident, website: Website | None, tenant: Tenant,
         "confidence": incident.confidence.capitalize() + (" (needs verification)" if incident.requires_human_verification else ""),
         "headline": INCIDENT_HEADLINES.get(incident.category, incident.title),
     }
+    if explanation:
+        t, x = explanation["technical"], explanation["executive"]
+        params |= {"why": x["business_impact"], "urgency": x["urgency_text"], "fix_steps": t["fix"][:5],
+                   "can_fix": t["can_we_fix"]["answer"], "can_fix_how": t["can_we_fix"]["how"],
+                   "verify": t["verify"], "decision": x["action_needed"]}
     return subject, body, params
+
+
+CAN_FIX_TEXT = {"yes": "Yes", "partly": "Partly", "no": "No, your web team or host does this"}
+
+
+def _explanation_text(e: dict[str, Any]) -> str:
+    t, x = e["technical"], e["executive"]
+    steps = "\n".join(f"  {i}. {f}" for i, f in enumerate(t["fix"][:5], 1))
+    return (f"Why it matters: {x['business_impact']} {x['urgency_text']}\n\n"
+            f"What to do:\n{steps}\n\n"
+            f"Can CyberWatch fix it? {CAN_FIX_TEXT.get(t['can_we_fix']['answer'], '')}. {t['can_we_fix']['how']}\n\n"
+            f"How the fix is confirmed: {t['verify']}\n\n")
+
+
+def telegram_text(n: Notification) -> str:
+    """Short plain-text alert for Telegram (no formatting: content is partly untrusted)."""
+    p = n.params or {}
+    if n.template != "incident_alert":
+        return f"{n.subject}\n\n{n.body}"[:4000]
+    lines = [f"{p.get('severity', '').upper()} - {p.get('verb', 'Incident')}", p.get("title_full") or n.subject,
+             f"Website: {p.get('website_full') or p.get('website', '')}", f"Ref: {p.get('reference', '')}"]
+    if p.get("resource"):
+        lines.append(f"Where: {p['resource']}")
+    if p.get("why"):
+        lines += ["", f"Why it matters: {p['why']} {p.get('urgency', '')}".strip()]
+    if p.get("fix_steps"):
+        lines += ["", "What to do:"] + [f"{i}. {f}" for i, f in enumerate(p["fix_steps"][:3], 1)]
+    elif p.get("action"):
+        lines += ["", f"Recommended action: {p['action']}"]
+    if p.get("can_fix"):
+        lines.append(f"Can CyberWatch fix it? {CAN_FIX_TEXT.get(p['can_fix'], '')}")
+    if p.get("link"):
+        lines += ["", str(p["link"])]
+    if p.get("demo"):
+        lines += ["", "[Demonstration data - not a real security event]"]
+    return "\n".join(str(x) for x in lines)[:4000]
 
 
 def route_incident(db: Session, incident: Incident, reason: str) -> list[Notification]:
@@ -223,7 +267,11 @@ def route_incident(db: Session, incident: Incident, reason: str) -> list[Notific
     used = monthly_usage(db, incident.tenant_id)
     now = utcnow()
     created: list[Notification] = []
-    subject, body, params = render_incident(incident, website, tenant, reason)
+    from app.models import IncidentEvidence
+    from app.security.explain import explain
+
+    evidence = db.execute(select(IncidentEvidence).where(IncidentEvidence.incident_id == incident.id)).scalars().all()
+    subject, body, params = render_incident(incident, website, tenant, reason, explain(incident, evidence))
     for policy in policies:
         if not _policy_matches(policy, incident, website):
             continue
@@ -263,6 +311,57 @@ def route_incident(db: Session, incident: Incident, reason: str) -> list[Notific
                     db.flush()
             except IntegrityError:
                 continue  # already queued by a previous attempt
+            if status == "pending":
+                used += 1
+            created.append(n)
+    return created
+
+
+EVENT_TYPES = {"score_drop": "Security score dropped", "remediation_result": "Clean-up result"}
+
+
+def route_event(db: Session, *, tenant_id: uuid.UUID, website: Website | None, event_type: str, severity: str,
+                subject: str, body: str, key: str, link: str | None = None) -> list[Notification]:
+    """Alerts that are not incidents (``EVENT_TYPES``), to every enabled policy that includes the event type and
+    covers the website, on the policy's channels. ``key`` makes the alert unique (e.g. per website and day)."""
+    tenant = db.get(Tenant, tenant_id)
+    if tenant is None or tenant.status != "active":
+        return []
+    from app.services.entitlements import effective
+
+    ent = effective(db, tenant_id)
+    quota = int(ent.get("notifications_per_month", 0))
+    used = monthly_usage(db, tenant_id)
+    created: list[Notification] = []
+    params = {"event_type": event_type, "headline": EVENT_TYPES.get(event_type, subject), "link": link,
+              "website": website.name if website else None, "severity_key": severity}
+    for policy in db.execute(select(AlertPolicy).where(AlertPolicy.tenant_id == tenant_id,
+                                                       AlertPolicy.enabled.is_(True))).scalars():
+        if event_type not in (policy.event_types or []) or policy.escalation_stage > 0:
+            continue
+        if policy.website_ids and (website is None or website.id not in policy.website_ids):
+            continue
+        if policy.group_ids and (website is None or website.group_id not in policy.group_ids):
+            continue
+        recipients = db.execute(select(AlertRecipient).where(AlertRecipient.policy_id == policy.id)).scalars().all()
+        due = _in_quiet_hours(policy.quiet_hours, utcnow()) or utcnow()
+        for target in _resolve_targets(db, policy, recipients):
+            if target.channel == "whatsapp":
+                continue  # WhatsApp needs a pre-approved template per message type; email/Telegram carry these
+            status, last_error = "pending", None
+            if used >= quota:
+                status, last_error = "suppressed", "Monthly notification quota reached."
+            n = Notification(tenant_id=tenant_id, policy_id=policy.id, channel=target.channel, category=event_type,
+                             recipient=target.address, template="event", subject=subject[:300],
+                             body=body + (f"\n\nOpen in CyberWatch: {link}" if link else ""), params=params,
+                             status=status, last_error=last_error, next_attempt_at=due,
+                             idempotency_key=f"evt:{key}:p{policy.id}:{target.channel}:{target.address}"[:200])
+            try:
+                with db.begin_nested():
+                    db.add(n)
+                    db.flush()
+            except IntegrityError:
+                continue
             if status == "pending":
                 used += 1
             created.append(n)
@@ -432,6 +531,15 @@ def deliver(db: Session, n: Notification) -> None:
             n.provider_message_id = send_whatsapp_template(
                 n.recipient, name, lang, [str(n.params.get(k, "")) for k in keys]
             )
+        elif n.channel == "telegram":
+            from app.services import telegram
+
+            try:
+                n.provider_message_id = telegram.send_message(n.recipient, telegram_text(n))
+            except telegram.TelegramUnconfigured as exc:
+                raise ProviderUnconfigured(str(exc)) from exc
+            except telegram.TelegramError as exc:
+                raise DeliveryError(str(exc), permanent=exc.permanent) from exc
         else:
             raise DeliveryError(f"Unknown channel {n.channel}", permanent=True)
         n.status, n.sent_at, n.last_error = "sent", now, None
@@ -449,15 +557,17 @@ def deliver(db: Session, n: Notification) -> None:
 
 
 def _maybe_fallback(db: Session, n: Notification) -> None:
-    if n.channel != "whatsapp" or n.policy_id is None or n.incident_id is None:
+    if n.channel not in ("whatsapp", "telegram") or n.policy_id is None:
         return
     policy = db.get(AlertPolicy, n.policy_id)
     if policy is None or not policy.email_fallback:
         return
-    # Fall back to the email addresses of members with this phone number.
+    # Fall back to the email addresses of members with this phone number / Telegram chat.
+    who = (User.phone == n.recipient) if n.channel == "whatsapp" else (
+        User.preferences["telegram_chat_id"].astext == n.recipient)
     users = db.execute(
         select(User).join(TenantMembership, TenantMembership.user_id == User.id).where(
-            User.phone == n.recipient, TenantMembership.tenant_id == n.tenant_id
+            who, TenantMembership.tenant_id == n.tenant_id
         )
     ).scalars().all()
     for u in users:
@@ -505,5 +615,12 @@ def channel_status() -> dict[str, dict[str, Any]]:
             # Delivery receipts and STOP opt-outs need the webhook (app secret + verify token).
             "webhook_configured": bool(s.whatsapp_app_secret and s.whatsapp_verify_token),
             "webhook_url": f"{s.public_base_url.rstrip('/')}/api/v1/webhooks/whatsapp",
+        },
+        "telegram": {
+            "configured": bool(s.telegram_bot_token and s.telegram_bot_username),
+            "provider": "telegram_bot_api",
+            "bot": f"@{s.telegram_bot_username.lstrip('@')}" if s.telegram_bot_username else None,
+            "webhook_configured": bool(s.telegram_webhook_secret),
+            "webhook_url": f"{s.public_base_url.rstrip('/')}/api/v1/webhooks/telegram",
         },
     }

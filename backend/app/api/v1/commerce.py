@@ -70,6 +70,22 @@ async def whatsapp_webhook_events(request: Request) -> JSONResponse:
     return JSONResponse({"status": "ok" if code == 200 else "rejected", **stats}, status_code=code)
 
 
+@public_router.post("/webhooks/telegram", include_in_schema=False)
+async def telegram_webhook(request: Request) -> JSONResponse:
+    """Updates from the CyberWatch Telegram bot (linking and /stop). Only requests with the secret token count."""
+    from app.db.session import platform_session
+    from app.services import telegram
+
+    if not telegram.verify_secret(request.headers.get("x-telegram-bot-api-secret-token")):
+        return JSONResponse({"status": "forbidden"}, status_code=403)
+    raw = await request.body()
+    if len(raw) > 256 * 1024:
+        return JSONResponse({"status": "too large"}, status_code=413)
+    with platform_session() as db:
+        result = telegram.process_update(db, raw)
+    return JSONResponse({"status": "ok", "action": result.get("action")})
+
+
 @router.get("/billing")
 def billing_overview(ctx: TenantContext = Depends(require(P.BILLING_READ)), db: Session = Depends(get_db)) -> dict:
     sub = entitlements.current_subscription(db, ctx.tenant_id)

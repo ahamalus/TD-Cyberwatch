@@ -193,6 +193,34 @@ runs in the background (seconds to a few minutes) and is read-only:
 
 It can only explain what the logs contain: hosts keep a limited history, so investigate soon after an incident.
 
+### Alerts: explanations, Telegram, score drops and clean-up results
+
+Incident alerts (email and Telegram) now carry the incident's explanation: why it matters and how urgent it is, what
+to do, whether CyberWatch can fix it, and how the fix is confirmed. WhatsApp keeps its approved short template.
+
+**Telegram** (optional). Owner, once: create a bot with @BotFather, set `CW_TELEGRAM_BOT_TOKEN`,
+`CW_TELEGRAM_BOT_USERNAME` and a long random `CW_TELEGRAM_WEBHOOK_SECRET` in `/opt/cyberwatch/.env`, restart, then:
+
+```bash
+sudo -u cyberwatch docker compose exec api python -m app.cli telegram-setup
+```
+
+It checks the token and registers the webhook (`/api/v1/webhooks/telegram`, accepted only with the secret). Each
+person then connects their own chat in **Settings > Profile > Telegram alerts** (a one-time link valid 15 minutes;
+pressing Start in the bot links it); `/stop` in the chat or **Disconnect** removes it. Alert policies send to
+Telegram when it is one of their channels; if Telegram refuses (bot blocked), the alert falls back to email when the
+policy allows. `python -m app.cli telegram-test CHAT_ID` sends one test message.
+
+**Score drops and clean-up results.** Alert policies also have *Also alert when*: a website's security score drops by
+10 points or more since its last earlier daily record (once per website per day, with the main reasons and what to
+do), and a remediation plan's verification finished (verified clean, or problems remain). These go by email and
+Telegram to the policy's recipients for its websites (not WhatsApp, which needs an approved template per message type).
+
+**Security posture report** (Reports): per website, the score now and at the start of the period and how it changed,
+malware and secured status, vulnerable/unsupported and outdated software, risky files, open ways back in, open
+incidents and the last clean-up result; the PDF opens with an overview (average score and change, grades, infected
+and not secured), clean-up and remediation in the period, and what to do next.
+
 ### Security dashboard and website profile
 
 The customer **Overview** has a *Security posture* section: average score and grade spread, the 30-day trend, how many

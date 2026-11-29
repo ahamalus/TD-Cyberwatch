@@ -21,7 +21,7 @@ access path CyberWatch does not have yet; see "Dependencies").
 | 10 | SSL monitoring | Exists | Expiry/invalid/chain checks with incidents | - |
 | 11 | Security configuration checks | Missing | - | Headers, exposed files (.env/.git/backups), directory listing, XML-RPC, user enumeration, PHP version (plan C) |
 | 12 | Scheduling / background jobs | Exists | Per-website schedules, retries, catch-up after outages | Intel refresh and post-remediation verification schedules |
-| 13 | Alerting | Partial | Email (redesigned), WhatsApp, policies, quiet hours, escalation, dedupe | **No Telegram**; no explanation/"can CyberWatch fix it" in alerts; no remediation-result/score-drop alerts |
+| 13 | Alerting | Exists (Phase 8) | Email (redesigned), WhatsApp, Telegram, policies, quiet hours, escalation, dedupe; explanation and "can CyberWatch fix it" in alerts; score-drop and clean-up-result alerts | WhatsApp carries only the approved incident template (no explanation, no event alerts) |
 | 14 | Backuply / backups | Missing (site backups) | Platform's own encrypted backups; per-change encrypted copies for undo | No site backup integration; no "recent recoverable backup" check before destructive actions |
 | 15 | Remediation | Exists (Phase 5), partly blocked | Service desk with authorisation and grants; remediation plans (investigate, quarantine, restore official, permission fixes, manual config/password steps) with verification outcomes per step; quarantine outside the web root where the login allows (else removal) with undo; Remediation Centre | Component updates and DB/account cleanup need the WordPress plugin connector (F) |
 | 16 | Audit trail | Exists | Hash-chained, anchored off-server, every action recorded | - |
@@ -30,8 +30,7 @@ access path CyberWatch does not have yet; see "Dependencies").
 
 Other brief items: **risk scoring**: per incident, plus (Phase 4) a website security score with daily history and
 separate cleaned/secured statuses; **investigations**: per service request,
-plus (Phase 6) a cross-finding Investigation Centre with cases; **reports** exist (PDF/CSV) without security score,
-trends or remediation sections.
+plus (Phase 6) a cross-finding Investigation Centre with cases; **reports** (PDF/CSV) include (Phase 8) a security posture report with score, trend over the period and remediation.
 
 ## 2. Bugs and weaknesses found during the audit (all fixed)
 
@@ -67,7 +66,7 @@ rather than passing it silently.
    "vulnerability information unavailable", never "not vulnerable".
 3. **NVD API key** (free, higher rate limit) for CVE enrichment; optional.
 4. **Anthropic API key** for the optional AI layer (opt-in per organisation).
-5. **Telegram**: needs a bot token; confirm it is wanted.
+5. **Telegram**: built (Phase 8); needs a bot token from @BotFather in the server .env, then `app.cli telegram-setup`.
 6. **Backuply**: integration requires its API and the site's plugin; until then "backup before destructive
    action" uses CyberWatch's own encrypted copies of the files being changed (already in place) and is blocked for
    database actions.
@@ -83,5 +82,5 @@ rather than passing it silently.
 | 5 | Remediation engine: plans, Remediation Centre, verification outcomes, permission fixes, quarantine outside web root where possible, component updates (needs F) | Done (2026-11-30): `services/remediation_plans.py`, permission fixes and quarantine outside the web root in `services/remediation.py`, plan panel on service requests, Remediation Centre (ops), customer read-only plan; tests in `test_remediation_plans.py`. Component updates are plan steps marked blocked until the WordPress plugin connector (F) exists |
 | 6 | Investigation Centre across findings | Done (2026-11-30): `services/investigation_centre.py` (timeline, correlated leads with explained links and hypotheses, shared indicators, cases with notes/conclusion/log investigation), customer Investigations page, staff Investigation Centre (cross-organisation indicators as counts); tests in `test_investigation_centre.py` |
 | 7 | Dashboard and website security profile | Done (2026-11-30): `app/security/profile.py` (fleet posture, website profile, prioritised recommendations), Security posture section on the customer dashboard, printable website security profile page, score column on the websites list, posture counts on the ops overview; tests in `test_security_profile.py` |
-| 8 | Alerts with explanations, Telegram, reports with score and trends | Next |
-| 9-10 | Hardening, regression, deployment notes | Continuous: every change ships with tests |
+| 8 | Alerts with explanations, Telegram, reports with score and trends | Done (2026-11-30): explanation in every incident alert (email, Telegram), Telegram channel (`services/telegram.py`: per-person linking, verified webhook, delivery with email fallback, `app.cli telegram-setup`), score-drop and clean-up-result alerts per alert policy, Security posture report (score and change over the period, malware/secured, software, remediation); tests in `test_alerts_reports.py`. Telegram goes live once the bot token is in the server .env |
+| 9-10 | Hardening, regression, deployment notes | Next |

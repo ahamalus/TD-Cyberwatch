@@ -143,6 +143,11 @@ class Settings(BaseSettings):
     # random string you choose and enter in the Meta developer console.
     whatsapp_app_secret: SecretStr | None = None
     whatsapp_verify_token: SecretStr | None = None
+    # Telegram alerts (app/services/telegram.py): bot from @BotFather; webhook secret is any long random string.
+    telegram_bot_token: SecretStr | None = None
+    telegram_bot_username: str | None = None
+    telegram_webhook_secret: SecretStr | None = None
+    telegram_api_base: str = "https://api.telegram.org"
 
     # Billing (Paystack)
     paystack_secret_key: SecretStr | None = None
@@ -156,13 +161,14 @@ class Settings(BaseSettings):
     # Bootstrap administrator (only consumed by the bootstrap CLI command)
     bootstrap_admin_email: str | None = None
 
-    @field_validator("cookie_domain", "smtp_host", "smtp_username", "whatsapp_phone_number_id", "clamav_host", mode="before")
+    @field_validator("cookie_domain", "smtp_host", "smtp_username", "whatsapp_phone_number_id", "clamav_host",
+                     "telegram_bot_username", mode="before")
     @classmethod
     def _blank_to_none(cls, v: object) -> object:
         return None if isinstance(v, str) and not v.strip() else v
 
     @field_validator("smtp_password", "whatsapp_access_token", "whatsapp_app_secret", "whatsapp_verify_token",
-                     "paystack_secret_key", mode="before")
+                     "paystack_secret_key", "telegram_bot_token", "telegram_webhook_secret", mode="before")
     @classmethod
     def _blank_secret_to_none(cls, v: object) -> object:
         return None if isinstance(v, str) and not v.strip() else v

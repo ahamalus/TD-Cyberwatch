@@ -19,7 +19,7 @@ from app.api.deps import (
     role_permissions,
 )
 from app.core.config import get_settings
-from app.core.errors import NotFound
+from app.core.errors import NotFound, ValidationFailed
 from app.core.ratelimit import get_limiter
 from app.db.base import utcnow
 from app.db.session import get_db
@@ -29,6 +29,7 @@ from app.services import audit
 from app.services import auth as auth_svc
 from app.services.audit import AuditActor
 from app.services.notifications import queue_simple
+from app.services.telegram import public_preferences as telegram_public
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -146,7 +147,7 @@ def build_me(db: Session, user: User) -> MeOut:
         platform_roles=sorted(a.role_key for a in user.platform_roles),
         platform_permissions=sorted(pperms),
         platform_mfa_required=user.is_platform_staff and not user.mfa_enabled and get_settings().require_platform_mfa,
-        preferences=user.preferences or {},
+        preferences=telegram_public(user.preferences),
         memberships=memberships,
     )
 
@@ -232,6 +233,30 @@ def export_my_data(principal: Principal = Depends(current_principal), db: Sessio
     return Response(body, media_type="application/json", headers={
         "Content-Disposition": f'attachment; filename="cyberwatch-my-data-{utcnow():%Y%m%d}.json"',
         "Cache-Control": "no-store"})
+
+
+@router.post("/me/telegram")
+def link_telegram(principal: Principal = Depends(current_principal), db: Session = Depends(get_db)) -> dict:
+    """A one-time link (15 minutes) that connects the person's Telegram chat to their account."""
+    from app.services import telegram
+
+    get_limiter().hit(f"telegram-link:{principal.user.id}", 10, 3600)
+    try:
+        out = telegram.start_link(db, principal.user)
+    except telegram.TelegramUnconfigured as exc:
+        raise ValidationFailed(str(exc), code="unconfigured") from exc
+    db.commit()
+    return out
+
+
+@router.delete("/me/telegram")
+def unlink_telegram(principal: Principal = Depends(current_principal), db: Session = Depends(get_db)) -> dict:
+    from app.services import telegram
+
+    telegram.unlink(principal.user)
+    audit.record(db, "user.telegram_unlinked", actor=principal.actor(), target_type="user", target_id=principal.user.id)
+    db.commit()
+    return {"telegram_connected": False}
 
 
 @router.patch("/me", response_model=MeOut)

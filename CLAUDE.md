@@ -35,8 +35,8 @@ Production: https://cyberwatch.trustdata.ng (Hyper-V VM behind Cloudflare Tunnel
 Follow `docs/SECURITY_PLATFORM_PLAN.md` phase by phase (Phase 2, vulnerability intelligence in `backend/app/vulnintel`,
 Phase 3, code risk/tiers/persistence in `backend/app/analysis`, and Phase 4, explanations/score/cleaned-vs-secured in
 `backend/app/security`, Phase 5, remediation plans in `backend/app/services/remediation_plans.py`, Phase 6, the Investigation Centre in
-`backend/app/services/investigation_centre.py`, and Phase 7, dashboard/profile in `backend/app/security/profile.py`,
-are done). When changing the code analyser, re-run
+`backend/app/services/investigation_centre.py`, Phase 7, dashboard/profile in `backend/app/security/profile.py`, and Phase 8, explained alerts/Telegram/posture
+report (`backend/app/services/telegram.py`, `notifications.route_event`, `reports._posture`), are done). When changing the code analyser, re-run
 it over real WordPress core and popular plugins (clone from GitHub; wordpress.org downloads are blocked in the
 sandbox) and keep genuine code below High. Verified facts: NVD CVE API 2.0
 (`https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=...`; fields `cve.metrics.cvssMetricV31[].cvssData.baseScore/

@@ -15,6 +15,8 @@
     python -m app.cli wordfence-check           # validate the live Wordfence Intelligence feed against the adapter
     python -m app.cli vuln-refresh              # refresh vulnerability intelligence and re-classify every website
     python -m app.cli vuln-status               # status of the vulnerability intelligence sources
+    python -m app.cli telegram-setup            # check the bot token and register the Telegram webhook
+    python -m app.cli telegram-test CHAT_ID     # send one test message to a Telegram chat id
     python -m app.cli anonymise-user EMAIL REASON...  # erasure request (NDPA): de-identify a user account
     python -m app.cli compare-file HOST PATH    # read one file via monitoring and via remediation SFTP; show differences
     python -m app.cli availability-report HOST [DAYS]  # why a website's availability checks fail (by hour/cause)
@@ -531,6 +533,24 @@ def main(argv: list[str]) -> None:
                       f"{p['detail'] or ''}")
             ok, reason = vulnerability_data(db)
             print("Vulnerability data: " + ("available" if ok else reason))
+    elif cmd == "telegram-setup":
+        from app.services import telegram
+
+        try:
+            r = telegram.setup_webhook()
+        except (telegram.TelegramUnconfigured, telegram.TelegramError) as exc:
+            sys.exit(f"FAIL  {exc}")
+        print(f"PASS  Bot @{r['bot']} answers; webhook set to {r['webhook']} with the secret token.")
+        if get_settings().telegram_bot_username and r["bot"] and \
+                get_settings().telegram_bot_username.lstrip("@").lower() != str(r["bot"]).lower():
+            print(f"WARN  CW_TELEGRAM_BOT_USERNAME does not match the bot's username (@{r['bot']}).")
+    elif cmd == "telegram-test" and len(args) == 1:
+        from app.services import telegram
+
+        try:
+            print("Sent, message id", telegram.send_message(args[0], "CyberWatch test message: Telegram alerts work."))
+        except (telegram.TelegramUnconfigured, telegram.TelegramError) as exc:
+            sys.exit(f"FAIL  {exc}")
     elif cmd == "demo-data":
         if not get_settings().is_synthetic_data_allowed:
             sys.exit("Synthetic demo data is only allowed in development, test or demo environments.")

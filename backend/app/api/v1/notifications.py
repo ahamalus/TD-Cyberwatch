@@ -51,7 +51,15 @@ class PolicyIn(BaseModel):
     escalation_delay_minutes: int = Field(default=0, ge=0, le=7 * 24 * 60)
     quiet_hours: QuietHours | None = None
     email_fallback: bool = True
+    event_types: list[str] = Field(default_factory=lambda: ["score_drop", "remediation_result"])
     recipients: list[RecipientIO] = Field(default_factory=list, max_length=50)
+
+    @field_validator("event_types")
+    @classmethod
+    def _events(cls, v: list[str]) -> list[str]:
+        if any(e not in ("score_drop", "remediation_result") for e in v):
+            raise ValueError("Event types must be score_drop and/or remediation_result.")
+        return sorted(set(v))
 
     @field_validator("categories")
     @classmethod
@@ -64,8 +72,8 @@ class PolicyIn(BaseModel):
     @field_validator("channels")
     @classmethod
     def _channels(cls, v: list[str]) -> list[str]:
-        if any(c not in ("email", "whatsapp") for c in v):
-            raise ValueError("Channels must be email and/or whatsapp.")
+        if any(c not in ("email", "whatsapp", "telegram") for c in v):
+            raise ValueError("Channels must be email, whatsapp and/or telegram.")
         return sorted(set(v))
 
 
@@ -76,7 +84,7 @@ def policy_dict(db: Session, p: AlertPolicy) -> dict:
         "categories": p.categories, "website_ids": [str(x) for x in p.website_ids],
         "group_ids": [str(x) for x in p.group_ids], "channels": p.channels, "escalation_stage": p.escalation_stage,
         "escalation_delay_minutes": p.escalation_delay_minutes, "quiet_hours": p.quiet_hours,
-        "email_fallback": p.email_fallback,
+        "email_fallback": p.email_fallback, "event_types": p.event_types,
         "recipients": [{"id": str(r.id), "user_id": str(r.user_id) if r.user_id else None, "role_key": r.role_key,
                         "email": r.email, "whatsapp_number": r.whatsapp_number,
                         "whatsapp_consent": r.whatsapp_opt_in_at is not None} for r in recips],
@@ -106,6 +114,7 @@ def _apply(db: Session, ctx: TenantContext, p: AlertPolicy, body: PolicyIn) -> N
     p.channels, p.escalation_stage, p.escalation_delay_minutes = body.channels, body.escalation_stage, body.escalation_delay_minutes
     p.quiet_hours = body.quiet_hours.model_dump() if body.quiet_hours else None
     p.email_fallback = body.email_fallback
+    p.event_types = body.event_types
     db.flush()
     for old in db.execute(select(AlertRecipient).where(AlertRecipient.policy_id == p.id)).scalars():
         db.delete(old)
@@ -192,7 +201,7 @@ def channels(ctx: TenantContext = Depends(require(P.NOTIFICATIONS_READ))) -> dic
 
 
 class TestIn(BaseModel):
-    channel: str = Field(pattern="^(email|whatsapp)$")
+    channel: str = Field(pattern="^(email|whatsapp|telegram)$")
     recipient: str | None = Field(default=None, max_length=320)
 
 
@@ -206,6 +215,12 @@ def send_test(body: TestIn, ctx: TenantContext = Depends(require(P.NOTIFICATIONS
             AlertRecipient.tenant_id == ctx.tenant_id, AlertRecipient.email.is_not(None))).all()} | {ctx.user.email}
         if recipient not in allowed:
             raise ValidationFailed("Test messages can only be sent to yourself or configured recipients.")
+    elif body.channel == "telegram":
+        from app.services.telegram import chat_id_of
+
+        recipient = chat_id_of(ctx.user) or ""
+        if not recipient:
+            raise ValidationFailed("Connect your Telegram first (Settings > Profile > Telegram alerts).")
     else:
         recipient = body.recipient or ctx.user.phone or ""
         if not recipient:

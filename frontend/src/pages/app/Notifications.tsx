@@ -20,7 +20,7 @@ import {
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
-import { IconBell, IconBrandWhatsapp, IconMail, IconPlus, IconSend, IconTrash } from "@tabler/icons-react";
+import { IconBell, IconBrandTelegram, IconBrandWhatsapp, IconMail, IconPlus, IconSend, IconTrash } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -51,6 +51,7 @@ interface Policy {
   escalation_delay_minutes: number;
   quiet_hours: { start: string; end: string; timezone: string; bypass_severity: string } | null;
   email_fallback: boolean;
+  event_types?: string[];
   recipients: Recipient[];
 }
 
@@ -66,6 +67,7 @@ const EMPTY: Policy = {
   escalation_delay_minutes: 0,
   quiet_hours: null,
   email_fallback: true,
+  event_types: ["score_drop", "remediation_result"],
   recipients: [{ role_key: "owner" }],
 };
 
@@ -103,13 +105,13 @@ export function NotificationsPage() {
           )
         }
       />
-      <SimpleGrid cols={{ base: 1, sm: 2 }} mb="md">
-        {(["email", "whatsapp"] as const).map((c) => (
+      <SimpleGrid cols={{ base: 1, sm: 3 }} mb="md">
+        {(["email", "whatsapp", "telegram"] as const).map((c) => (
           <Card key={c} p="md">
             <Group justify="space-between">
               <Group gap="xs">
-                {c === "email" ? <IconMail size={18} /> : <IconBrandWhatsapp size={18} />}
-                <Text fw={600}>{c === "email" ? "Email" : "WhatsApp Business"}</Text>
+                {c === "email" ? <IconMail size={18} /> : c === "whatsapp" ? <IconBrandWhatsapp size={18} /> : <IconBrandTelegram size={18} />}
+                <Text fw={600}>{c === "email" ? "Email" : c === "whatsapp" ? "WhatsApp Business" : "Telegram"}</Text>
               </Group>
               <Badge color={channels.data?.[c]?.configured ? "secure" : "amber"}>
                 {channels.data ? (channels.data[c]?.configured ? "Delivery configured" : "Not configured on platform") : "…"}
@@ -117,6 +119,9 @@ export function NotificationsPage() {
             </Group>
             {channels.data && !channels.data[c]?.configured && (
               <Text size="xs" c="dimmed" mt={4}>Messages are recorded as “unconfigured” rather than reported as sent until the platform operator configures this channel.</Text>
+            )}
+            {c === "telegram" && channels.data?.telegram?.configured && (
+              <Text size="xs" c="dimmed" mt={4}>Each person connects their own Telegram in Settings → Profile; policies with Telegram reach those who did.</Text>
             )}
           </Card>
         ))}
@@ -192,8 +197,11 @@ function PolicyModal({ policy, onClose, onSaved }: { policy: Policy; onClose: ()
         <TextInput label="Policy name" required value={p.name} onChange={(e) => setP({ ...p, name: e.currentTarget.value })} />
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <Select label="Minimum severity" data={["critical", "high", "medium", "low", "informational"].map((v) => ({ value: v, label: humanize(v) }))} value={p.min_severity} onChange={(v) => setP({ ...p, min_severity: v ?? "high" })} />
-          <MultiSelect label="Channels" data={[{ value: "email", label: "Email" }, { value: "whatsapp", label: "WhatsApp" }]} value={p.channels} onChange={(v) => setP({ ...p, channels: v })} />
+          <MultiSelect label="Channels" data={[{ value: "email", label: "Email" }, { value: "whatsapp", label: "WhatsApp" }, { value: "telegram", label: "Telegram" }]} value={p.channels} onChange={(v) => setP({ ...p, channels: v })} />
         </SimpleGrid>
+        <MultiSelect label="Also alert when" description="Not incidents: sent by email and Telegram to this policy's recipients for its websites."
+          data={[{ value: "score_drop", label: "A website's security score drops by 10 points or more" }, { value: "remediation_result", label: "A clean-up has been verified (or problems remain)" }]}
+          value={p.event_types ?? []} onChange={(v) => setP({ ...p, event_types: v })} />
         <MultiSelect label="Categories" description="Leave empty for all categories." data={CATEGORIES.map((c) => ({ value: c, label: humanize(c) }))} value={p.categories} onChange={(v) => setP({ ...p, categories: v })} />
         <MultiSelect label="Websites" description="Leave empty for all websites." data={(sites.data?.items ?? []).map((w) => ({ value: w.id, label: w.name }))} value={p.website_ids} onChange={(v) => setP({ ...p, website_ids: v })} searchable />
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -253,8 +261,8 @@ function TestModal({ opened, onClose }: { opened: boolean; onClose: () => void }
   return (
     <Modal opened={opened} onClose={onClose} title="Send a test notification">
       <Stack>
-        <Select label="Channel" data={[{ value: "email", label: "Email" }, { value: "whatsapp", label: "WhatsApp" }]} value={channel} onChange={(v) => setChannel(v ?? "email")} />
-        <TextInput label="Recipient" description="Leave empty to send to yourself. Only you or configured recipients are allowed." value={recipient} onChange={(e) => setRecipient(e.currentTarget.value)} />
+        <Select label="Channel" data={[{ value: "email", label: "Email" }, { value: "whatsapp", label: "WhatsApp" }, { value: "telegram", label: "Telegram (your connected chat)" }]} value={channel} onChange={(v) => setChannel(v ?? "email")} />
+        <TextInput disabled={channel === "telegram"} label="Recipient" description="Leave empty to send to yourself. Only you or configured recipients are allowed." value={recipient} onChange={(e) => setRecipient(e.currentTarget.value)} />
         <Button onClick={() => send.mutate()} loading={send.isPending}>Send test</Button>
       </Stack>
     </Modal>

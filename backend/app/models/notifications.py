@@ -30,6 +30,10 @@ class AlertPolicy(UUIDPk, Timestamps, Base):
     # {"start": "22:00", "end": "07:00", "timezone": "Africa/Lagos", "bypass_severity": "critical"}
     quiet_hours: Mapped[dict | None] = mapped_column(JSONB)
     email_fallback: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Alerts that are not incidents: score_drop (website security score fell), remediation_result (a clean-up
+    # plan was verified or needs attention).
+    event_types: Mapped[list[str]] = mapped_column(ARRAY(String(32)), default=lambda: ["score_drop", "remediation_result"],
+                                                   nullable=False)
 
 
 class AlertRecipient(UUIDPk, Timestamps, Base):
@@ -67,7 +71,7 @@ class Notification(UUIDPk, Timestamps, Base):
         UUID(as_uuid=True), ForeignKey("incidents.id", ondelete="SET NULL")
     )
     policy_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
-    channel: Mapped[str] = mapped_column(String(16), nullable=False)  # email | whatsapp
+    channel: Mapped[str] = mapped_column(String(16), nullable=False)  # email | whatsapp | telegram
     category: Mapped[str] = mapped_column(String(32), nullable=False)
     recipient: Mapped[str] = mapped_column(String(320), nullable=False)
     template: Mapped[str] = mapped_column(String(64), nullable=False)

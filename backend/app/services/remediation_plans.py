@@ -440,6 +440,7 @@ def evaluate(db: Session, plan: RemediationPlan, website: Website, snapshot: Fil
     plan.status = "verified" if result == "verified" else "needs_attention"
     plan.verified_at, plan.updated_at = now, now
     _tell_customer(db, plan, result, summary, counts, rep)
+    _alert_result(db, plan, website, result, summary, counts, rep)
     record(db, "remediation.plan_verified", tenant_id=plan.tenant_id, target_type="ticket", target_id=plan.ticket_id,
            details={"plan": str(plan.id), "result": result, "counts": counts})
     db.flush()
@@ -466,6 +467,24 @@ def _resolve_fixed_incidents(db: Session, website: Website, steps: list[Remediat
                                        note=f"Resolved by a verified remediation plan: {how}"[:2000])
             n += 1
     return n
+
+
+def _alert_result(db: Session, plan: RemediationPlan, website: Website, result: str, summary: str,
+                  counts: dict[str, int], rep: dict[str, Any]) -> None:
+    from app.core.config import get_settings
+    from app.services.notifications import route_event
+
+    head = {"verified": "verified clean", "partial": "partly verified", "failed": "found remaining problems"}[result]
+    link = (f"{get_settings().public_base_url}/app/{plan.tenant_id}/support/{plan.ticket_id}" if plan.ticket_id
+            else None)
+    body = (f"The clean-up of {website.name} was checked by a new scan: {head}.\n\n{summary}\n\n"
+            f"Steps verified: {counts.get('verified', 0)}; still present: {counts.get('still_present', 0)}; came back: "
+            f"{counts.get('reappeared', 0)}; waiting for a person: {counts.get('pending', 0)}.\n\n"
+            f"Malware: {rep['cleaned']['label']}. {rep['secured']['label']}. Security score: {rep['score']}.")
+    route_event(db, tenant_id=plan.tenant_id, website=website, event_type="remediation_result",
+                severity="low" if result == "verified" else "high",
+                subject=f"Clean-up of {website.name}: {head}", body=body,
+                key=f"plan:{plan.id}:{plan.verified_at:%Y%m%d%H%M%S}", link=link)
 
 
 def _tell_customer(db: Session, plan: RemediationPlan, result: str, summary: str, counts: dict[str, int],
