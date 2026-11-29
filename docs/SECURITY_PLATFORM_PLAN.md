@@ -1,0 +1,86 @@
+# Security intelligence and remediation platform: gap report and plan
+
+Assessment of the CyberWatch codebase (2026-11-29) against the "Security Intelligence, Threat Analysis,
+Automated Remediation and Website Cleanup Engine" brief, and the order in which the gaps are being closed.
+Status: **Exists** (working, tested), **Partial** (works but incomplete), **Missing**, **Blocked** (needs an
+access path CyberWatch does not have yet; see "Dependencies").
+
+## 1. What exists, what is partial, what is missing
+
+| # | Area | Status | What is there today | Gap |
+|---|---|---|---|---|
+| 1 | Monitoring architecture | Exists | FastAPI + PostgreSQL (row-level security per tenant) + Celery workers/queues, scheduler, per-host concurrency limits, incremental scans, NOC wall, self-alerting | - |
+| 2 | Websites, multi-tenant | Exists | Organisations, roles, RLS, DNS/file ownership verification, managed-service grants | Roles differ in name from the brief (see 14) |
+| 3 | cPanel / SFTP / SSH / WHM | Exists (WHM, SSH simulated only) | Read-only connectors; byte-exact cPanel reads; host-key pinning; separate write login for remediation (SFTP) | Live checks for WHM/SSH |
+| 4 | WordPress detection | Partial | Core and plugin versions from files; checksums from wordpress.org | **Themes not detected**; no "unsupported/closed plugin" status |
+| 5 | Version checks | Partial | Investigation compares core/plugins with latest release | Not persisted; not scheduled; themes missing |
+| 6 | Vulnerability scanning | Partial | Wordfence feed read inside an investigation run only | No persistent vulnerability findings, no classification (outdated vs vulnerable vs unknown), no provider status, no NVD, no scheduled intel refresh |
+| 7 | File integrity monitoring | Exists | Full/incremental scans, change types, permissions, baseline approval, content approval, guarded data files | Diff view for changed files (needs stored content: plan E) |
+| 8 | Malware detection | Exists | ClamAV + YARA (self-tested against official WordPress), vendor checksum verification, heuristics, cached verdicts | No per-finding explanation; no entropy/obfuscation scoring; no confidence tiers in the brief's wording |
+| 9 | Suspicious files | Exists | Scripts in uploads, disguised names, double extensions, hidden scripts | - |
+| 10 | SSL monitoring | Exists | Expiry/invalid/chain checks with incidents | - |
+| 11 | Security configuration checks | Missing | - | Headers, exposed files (.env/.git/backups), directory listing, XML-RPC, user enumeration, PHP version (plan C) |
+| 12 | Scheduling / background jobs | Exists | Per-website schedules, retries, catch-up after outages | Intel refresh and post-remediation verification schedules |
+| 13 | Alerting | Partial | Email (redesigned), WhatsApp, policies, quiet hours, escalation, dedupe | **No Telegram**; no explanation/"can CyberWatch fix it" in alerts; no remediation-result/score-drop alerts |
+| 14 | Backuply / backups | Missing (site backups) | Platform's own encrypted backups; per-change encrypted copies for undo | No site backup integration; no "recent recoverable backup" check before destructive actions |
+| 15 | Remediation | Partial | Service desk with authorisation and grants; restore official file; quarantine (encrypted copy, deletion from server) with undo; rescan | No remediation plans, no component updates, no permission fixes, no DB/account cleanup, no verification outcomes, no Remediation Centre view |
+| 16 | Audit trail | Exists | Hash-chained, anchored off-server, every action recorded | - |
+| 17 | Threat explanation / AI | Partial | Incident summary + recommended action; investigation hypotheses | No structured explanation (what/where/why/consequences/fix/can-we-fix/verify), no executive view, no AI layer |
+| 18 | Configuration / integrations | Exists | Pydantic settings, health checks | Provider status page for intel sources |
+
+Other brief items: **risk scoring** is per incident only (no website score, no history); **investigations** are
+per service request, not a cross-finding Investigation Centre; **reports** exist (PDF/CSV) without security score,
+trends or remediation sections.
+
+## 2. Bugs and weaknesses found during the audit (all fixed)
+
+cPanel API rewrote HTML content (wrong fingerprints, false "modified" warnings); live logs rejected by the new
+byte-exact check; failed remediation errors hidden as "unexpected error"; nested WordPress installs resolved to
+the wrong release; duplicate requests per incident; database growth from per-scan file lists; missed nightly jobs
+after power cuts. See the git history for each fix and its regression test.
+
+## 3. Cleaned is not secured
+
+A website is **Cleaned** when no active malware or unauthorised files remain, confirmed by a fresh scan. It is
+**Secured** only when the likely ways back in are also closed. CyberWatch will keep two separate statuses per
+website and never show "Clean and secured" until every reinfection check passes:
+
+| Reinfection path | How CyberWatch checks | Access needed |
+|---|---|---|
+| Vulnerable or outdated core/plugins/themes | Vulnerability intelligence (Phase 2) | Files (have) |
+| Persistence in files | mu-plugins, `.user.ini`/`php.ini` `auto_prepend_file`, `.htaccess` handlers/redirects, includes in `wp-config.php`, PHP in uploads, files reappearing after quarantine | Files (have) |
+| Malicious cron jobs | WordPress cron (`cron` option) and system crontab | **Blocked**: database or WordPress plugin; `crontab -l` via SSH allow-list |
+| Unknown administrator accounts | WordPress users with administrator role created recently | **Blocked**: database or WordPress plugin |
+| Compromised credentials | Cannot be measured; recorded as an engineer/customer attestation with dates (WordPress admins, hosting/cPanel, FTP/SFTP, database, salts rotated) | Attestation |
+| Database injections | Scripts/iframes/redirects in posts and options | **Blocked**: database or WordPress plugin |
+| Entry point identified | Investigation (logs) | Logs (have) |
+
+Where a check is blocked, the status says so ("Secured: not verified - cron jobs and accounts not checked")
+rather than passing it silently.
+
+## 4. Dependencies and decisions
+
+1. **Database / WordPress-level access** (admin accounts, cron, DB injections, safe updates): the WordPress
+   plugin connector (roadmap F) is the safest route; read-only database credentials are an alternative.
+2. **Wordfence Intelligence API key** (free) for confirmed vulnerabilities; without it CyberWatch reports
+   "vulnerability information unavailable", never "not vulnerable".
+3. **NVD API key** (free, higher rate limit) for CVE enrichment; optional.
+4. **Anthropic API key** for the optional AI layer (opt-in per organisation).
+5. **Telegram**: needs a bot token; confirm it is wanted.
+6. **Backuply**: integration requires its API and the site's plugin; until then "backup before destructive
+   action" uses CyberWatch's own encrypted copies of the files being changed (already in place) and is blocked for
+   database actions.
+
+## 5. Implementation sequence
+
+| Phase | Scope | Status |
+|---|---|---|
+| 1 | Audit and plan (this document) | Done |
+| 2 | Vulnerability intelligence: provider adapters (wordpress.org versions, Wordfence, NVD enrichment) with independent failure, persisted per-site software and vulnerability findings, classification (outdated / confirmed vulnerable / unsupported / potentially vulnerable / unavailable / remediated), theme detection, scheduled refresh, provider status | In progress |
+| 3 | Malware detection: confidence tiers, obfuscation/entropy scoring, persistence checks (section 3), built-in code risk analysis (roadmap A) | Next |
+| 4 | Threat explanations (what/where/why/consequences/fix/can-we-fix/verify; admin and executive views) and website security score with history; cleaned vs secured statuses | |
+| 5 | Remediation engine: plans, Remediation Centre, verification outcomes, permission fixes, quarantine outside web root where possible, component updates (needs F) | |
+| 6 | Investigation Centre across findings | |
+| 7 | Dashboard and website security profile | |
+| 8 | Alerts with explanations, Telegram, reports with score and trends | |
+| 9-10 | Hardening, regression, deployment notes | Continuous: every change ships with tests |
