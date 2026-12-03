@@ -51,7 +51,11 @@ envval() { grep -E "^$1=" "$APP_DIR/.env" 2>/dev/null | head -n 1 | cut -d= -f2-
 
 [ "${CW_UPDATE_NO_ROOT:-0}" = "1" ] || [ "$(id -u)" -eq 0 ] || die "run with sudo"
 cd "$APP_DIR" || die "$APP_DIR not found"
-git rev-parse --git-dir >/dev/null 2>&1 || die "$APP_DIR is not a git checkout"
+# Every git call runs as the account that owns the checkout: git refuses a repository owned by another user
+# ("dubious ownership"), so root's own git would wrongly report that this is not a checkout.
+if ! err=$(as_app git rev-parse --git-dir 2>&1 >/dev/null); then
+  die "$APP_DIR is not a git checkout usable by '${RUN_AS:-$(id -un)}': ${err:-unknown error}"
+fi
 
 # Same compose-file choice as healthcheck.sh.
 if [ -n "$(envval COMPOSE_FILE)" ]; then

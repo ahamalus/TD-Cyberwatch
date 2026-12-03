@@ -156,3 +156,47 @@ def test_schema_behind_the_code_is_a_failure(monkeypatch):
     h["release"] = {"commit": "abc", "schema": "0017", "code_schema": "0018", "schema_current": False}
     ok, _, detail = next(x for x in _security_platform_health(h) if x[1] == "release")
     assert ok is False and "run migrate" in detail
+
+
+@pytest.mark.skipif(os.geteuid() != 0 or not Path("/usr/bin/sudo").exists(), reason="needs root and sudo")
+def test_update_runs_as_root_on_a_checkout_owned_by_the_app_account(tmp_path, monkeypatch):
+    """Production: root runs update.sh on /opt/cyberwatch owned by the `cyberwatch` account. git refuses to work in
+    a repository owned by another user ("dubious ownership"), so every git call must run as that account."""
+    import shutil
+    import tempfile
+
+    for k, v in (("GIT_AUTHOR_NAME", "t"), ("GIT_AUTHOR_EMAIL", "t@example.com"), ("GIT_COMMITTER_NAME", "t"),
+                 ("GIT_COMMITTER_EMAIL", "t@example.com")):
+        monkeypatch.setenv(k, v)
+    base = Path(tempfile.mkdtemp(prefix="cw-update-owner-"))
+    try:
+        base.chmod(0o755)
+        origin, work, app, bin_dir = base / "origin.git", base / "dev", base / "app", base / "bin"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+        subprocess.run(["git", "clone", "-q", str(origin), str(work)], check=True, capture_output=True)
+        (work / "docker-compose.yml").write_text("services: {}\n")
+        _git(work, "checkout", "-q", "-b", "main")
+        _git(work, "add", "-A")
+        _git(work, "commit", "-q", "-m", "initial")
+        _git(work, "push", "-q", "origin", "main")
+        subprocess.run(["git", "clone", "-q", str(origin), str(app)], check=True, capture_output=True)
+        (work / "feature.txt").write_text("new\n")
+        _git(work, "add", "-A")
+        _git(work, "commit", "-q", "-m", "feature")
+        _git(work, "push", "-q", "origin", "main")
+        bin_dir.mkdir()
+        (bin_dir / "docker").write_text("#!/usr/bin/env bash\nexit 0\n")
+        (bin_dir / "docker").chmod(0o755)
+        for p in (origin, app):  # the app checkout (and its origin) belong to another account, as in production
+            subprocess.run(["chown", "-R", "nobody:nogroup", str(p)], check=True)
+        subprocess.run(["chmod", "-R", "a+rX", str(base)], check=True)
+        env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "APP_DIR": str(app), "RUN_AS": "nobody",
+               "HEALTHCHECK": "true", "BACKUP": "true",
+               # sudo resets PATH, so name the stand-in docker by its full path
+               "COMPOSE_OVERRIDE": f"{bin_dir / 'docker'} compose -f docker-compose.yml"}
+        r = subprocess.run(["bash", str(UPDATE), "--yes"], env=env, capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "not a git checkout" not in r.stderr and "Deployed" in r.stdout
+        assert (app / "feature.txt").exists()
+    finally:
+        shutil.rmtree(base, ignore_errors=True)

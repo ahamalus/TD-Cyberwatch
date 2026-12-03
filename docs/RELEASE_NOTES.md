@@ -4,6 +4,14 @@ How to update: `sudo bash /opt/cyberwatch/deploy/scripts/update.sh` (backup, pul
 see DEPLOYMENT.md section 6). Roll back with `--rollback` (refused across database migrations: restore the backup
 taken by the update instead).
 
+## update.sh: works when run as root on the app account's checkout - 2026-12-03
+
+- `update.sh` stopped with "/opt/cyberwatch is not a git checkout" on production: its first check ran git as root,
+  and git refuses a repository owned by another account ("dubious ownership"). All git calls now run as the
+  `cyberwatch` account; a real failure now shows git's own message. Covered by a test that runs the script as root
+  on a checkout owned by another account.
+- The fixed script reaches the server with this update, so update once the manual way (below), then use update.sh.
+
 ## Wordfence: per-key request budget (after Wordfence's rate-limit warning) - 2026-12-03
 
 **Database migrations: none.** Rollback with `update.sh --rollback` is safe.
