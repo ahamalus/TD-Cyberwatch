@@ -111,6 +111,9 @@ class Settings(BaseSettings):
     # Reuse the cached feed if the last successful download is younger than this (the daily sync always downloads).
     wordfence_cache_hours: int = 20
     wordfence_retries: int = 3
+    # Hard per-key request budget shared by every process (Wordfence warns, then suspends, keys that exceed ~1 feed
+    # download per 30 minutes). 0 disables the budget (tests only).
+    wordfence_min_interval_minutes: int = 35
     # A feed downloaded by a key test is imported by the worker if it is younger than this.
     wordfence_handoff_max_minutes: int = 360
     wordfence_max_feed_mb: int = 400

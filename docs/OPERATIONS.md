@@ -337,8 +337,12 @@ Sources, each failing on its own (status per source on the tab and at `GET /api/
   - **Save and test** downloads the feed once (about 14 MB, a few seconds) and accepts the key only if Wordfence
     answers HTTP 200 with valid vulnerability records; a rejected key never replaces a working one. The download is
     handed to the checks worker through the `intel` volume and imported in the background (no second download).
-    Avoid pressing Retest connection or Sync now repeatedly: each is a download and a second one within 30 minutes
-    is refused by Wordfence (the sync then retries automatically after 10 min, 30 min, 1 h, 2 h, 4 h).
+    Wordfence emails a warning, then suspends keys that keep exceeding this. CyberWatch therefore keeps a hard
+    per-key budget shared by the API, workers and CLI: at most one request per key every
+    `CW_WORDFENCE_MIN_INTERVAL_MINUTES` (35), and none for an hour after Wordfence answers HTTP 429. Anything over
+    the budget (Retest, Sync now, a retry, an investigation needing data) is held back without sending, and the card
+    shows when the next request is allowed. A rate-limited sync retries after 40 min, 1 h, 2 h and 4 h, never
+    before the allowance returns. A new key has its own allowance.
   - **The card** shows connection status, API version and feed, key status, last successful test, last sync, number
     of records imported and the last API error, with **Retest connection**, **Sync now** and **Update API
     configuration**.

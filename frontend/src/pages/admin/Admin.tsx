@@ -712,7 +712,7 @@ export function AuditAdminPage() {
 
 type IntegrationField = { name: string; label: string; secret: boolean; required: boolean; kind: "text" | "int" | "bool"; set_here: boolean; hint?: string | null; set_in_env?: boolean; value?: string | number | boolean | null };
 type IntegrationTest = { at: string; ok: boolean; message: string; http_status?: number | null };
-type WordfenceIntel = { api_version: string; feed: string; endpoint: string; state: string; detail?: string | null; records: number; vulnerabilities?: number | null; last_sync_at?: string | null; last_attempt_at?: string | null; last_failure_at?: string | null; last_error?: string | null; http_status?: number | null; note?: string | null; next_retry_at?: string | null };
+type WordfenceIntel = { api_version: string; feed: string; endpoint: string; state: string; detail?: string | null; records: number; vulnerabilities?: number | null; last_sync_at?: string | null; last_attempt_at?: string | null; last_failure_at?: string | null; last_error?: string | null; http_status?: number | null; note?: string | null; next_retry_at?: string | null; next_request_allowed_at?: string | null };
 type Integration = { name: string; label: string; purpose: string; source: "platform" | "env" | "not_set"; status?: "connected" | "failed" | "untested" | "not_set"; last_test?: IntegrationTest | null; last_rejected?: IntegrationTest | null; verified?: string | null; verified_at?: string | null; updated_by?: string | null; updated_at?: string | null; bot?: string | null; intel?: WordfenceIntel; fields: IntegrationField[] };
 
 const SOURCE_BADGE: Record<Integration["source"], [string, string]> = {
@@ -754,6 +754,7 @@ function WordfenceDiagnostics({ item }: { item: Integration }) {
     <Stack gap={4} mb="xs">
       <KeyValue items={rows} />
       {failedSince && <Alert color="threat" title="The last synchronisation failed">{i.last_error}{i.last_sync_at ? " The vulnerability data from the last successful sync is still used." : ""}</Alert>}
+      {i.next_request_allowed_at && <Alert color="amber" p="xs">To protect the key from suspension, CyberWatch sends no request to Wordfence until {fmtDateTime(i.next_request_allowed_at)} (Wordfence allows about one feed download per key every 30 minutes, and holds a key for an hour after a rate-limit warning). Retest and Sync now wait until then.</Alert>}
       {i.next_retry_at && <Text size="xs">Next automatic sync attempt: {fmtDateTime(i.next_retry_at)} (Wordfence limits how often each key can download the feed).</Text>}
       {i.note && <Text size="xs" c="dimmed">{i.note}</Text>}
     </Stack>

@@ -89,11 +89,12 @@ it("reports a failed sync and a rejected replacement key while keeping the key i
   renderCard({
     ...connected,
     last_rejected: { at: "2026-11-29T11:00:00+00:00", ok: false, message: "Authentication failed (HTTP 401): the API key is missing or invalid.", http_status: 401 },
-    intel: { ...connected.intel, last_failure_at: "2026-11-29T12:00:00+00:00", last_error: "Rate limit exceeded (HTTP 429).", next_retry_at: "2026-11-29T12:10:00+00:00" },
+    intel: { ...connected.intel, last_failure_at: "2026-11-29T12:00:00+00:00", last_error: "Rate limit exceeded (HTTP 429).", next_retry_at: "2026-11-29T12:10:00+00:00", next_request_allowed_at: "2026-11-29T13:00:00+00:00" },
   });
   expect(screen.getByText("A new value was rejected")).toBeTruthy();
   expect(screen.getByText(/The configuration in use was kept/)).toBeTruthy();
   expect(screen.getByText("The last synchronisation failed")).toBeTruthy();
   expect(screen.getByText(/last successful sync is still used/)).toBeTruthy();
   expect(screen.getByText(/Next automatic sync attempt/)).toBeTruthy();
+  expect(screen.getByText(/To protect the key from suspension/)).toBeTruthy();
 });

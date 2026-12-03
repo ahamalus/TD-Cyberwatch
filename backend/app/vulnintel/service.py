@@ -509,7 +509,7 @@ _refresh_dispatcher = None  # tests replace this: fn(kind, attempt=0, countdown=
 # Wordfence limits feed downloads per key ("API key limit exceeded", HTTP 429, no Retry-After; observed 2026-11-29).
 # A sync that is rate limited or meets a Wordfence outage tries again later at these delays, then waits for the daily
 # sync. The previous cache stays in use meanwhile.
-SYNC_RETRY_DELAYS = (600, 1800, 3600, 7200, 14400)
+SYNC_RETRY_DELAYS = (2400, 3600, 7200, 14400)
 
 
 def set_refresh_dispatcher(fn) -> None:
@@ -540,7 +540,7 @@ def dispatch_wordfence_sync(attempt: int = 0, countdown: int = 0) -> None:
 
 def _retryable(result: dict[str, Any]) -> bool:
     st = result.get("http_status")
-    return result.get("state") == "error" and (st is None or st == 429 or st >= 500)
+    return result.get("state") == "deferred" or (result.get("state") == "error" and (st is None or st == 429 or st >= 500))
 
 
 def schedule_sync_retry(db: Session, attempt: int) -> str | None:
@@ -551,6 +551,12 @@ def schedule_sync_retry(db: Session, attempt: int) -> str | None:
             row.meta = {**(row.meta or {}), "next_retry_at": None}
         return None
     delay = SYNC_RETRY_DELAYS[attempt]
+    from app.vulnintel.providers import next_request_at
+
+    key = get_settings().wordfence_api_key
+    allowed = next_request_at(key) if key else None
+    if allowed is not None:  # never retry before the key's allowance comes back
+        delay = max(delay, int((allowed - utcnow()).total_seconds()) + 60)
     when = (utcnow() + timedelta(seconds=delay)).isoformat()
     if row is not None:
         row.meta = {**(row.meta or {}), "next_retry_at": when}

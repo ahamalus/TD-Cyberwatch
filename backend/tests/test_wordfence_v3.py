@@ -10,11 +10,13 @@ JSON:API error. Feed shapes follow Wordfence's own CLI (wordfence/api/intelligen
 from __future__ import annotations
 
 import json
+from datetime import datetime
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.core.config import get_settings
+from app.db.base import utcnow
 from app.db.session import platform_session
 from app.models import AuditEvent, IntelProviderStatus, PlatformSetting, VulnerabilityRecord
 from app.services import integrations
@@ -121,6 +123,13 @@ def test_every_http_error_has_a_meaningful_message(status, start):
     assert msg.startswith(start) and 'Wordfence said: "Provider detail."' in msg
 
 
+def _hour_passes():
+    """Forget the per-key request budget, as if the Wordfence window had passed."""
+    with platform_session() as db:
+        db.execute(delete(IntelProviderStatus).where(IntelProviderStatus.provider == providers.BUDGET_ROW))
+        db.commit()
+
+
 def test_wordfence_key_limit_reschedules_the_sync_instead_of_waiting(world, monkeypatch, _wf_sync):
     """Live behaviour: HTTP 429 "API key limit exceeded, try again later." without Retry-After."""
     waits: list[float] = []
@@ -134,27 +143,37 @@ def test_wordfence_key_limit_reschedules_the_sync_instead_of_waiting(world, monk
         assert r["http_status"] == 429 and "API key limit exceeded" in r["detail"] and r["next_retry_at"]
         assert row.meta["next_retry_at"] == r["next_retry_at"]
     assert waits == [] and len(world.wf_paths) == 1, "no waiting in the worker, no hammering the API"
-    assert _wf_sync == ["retry 1 in 600s"]
-    world.wf_status = [429]
+    delay = int(_wf_sync[0].split(" in ")[1].rstrip("s"))
+    assert 3600 <= delay <= 3700, "the retry waits out the hour Wordfence's 429 holds the key"
+    # Within that hour nothing is sent, from any caller: the attempt is held back and rescheduled.
+    with platform_session() as db:
+        r = service.sync_wordfence(db, 1)
+        db.commit()
+        assert r["state"] == "deferred" and "nothing was sent" in r["detail"] and r["next_retry_at"]
+        service.ensure_fresh(db)  # an investigation needing data does not send either
+        db.commit()
+    assert len(world.wf_paths) == 1
     with platform_session() as db:
         assert service.sync_wordfence(db, len(service.SYNC_RETRY_DELAYS))["next_retry_at"] is None, "then daily"
         db.commit()
+    _hour_passes()
     with platform_session() as db:  # the retry succeeds: synced, websites re-evaluated, no retry pending
         r = service.sync_wordfence(db, 1)
         db.commit()
         assert r["state"] == "ok" and "evaluate" in r
         assert db.get(IntelProviderStatus, "wordfence").meta["next_retry_at"] is None
     # The daily refresh schedules the same retries.
+    _hour_passes()
     world.wf_status = [429]
     _wf_sync.clear()
     _refresh()
-    assert _wf_sync == ["retry 1 in 600s"]
+    assert len(_wf_sync) == 1 and _wf_sync[0].startswith("retry 1 in 36")
 
 
 def test_rate_limits_and_outages_are_retried_with_backoff(world, monkeypatch):
     waits: list[float] = []
     monkeypatch.setattr(providers, "sleep", waits.append)
-    world.wf_status = [429, 503]
+    world.wf_status = [503, 503]
     with platform_session() as db:
         r = service.refresh_wordfence(db)
         db.commit()
@@ -170,6 +189,34 @@ def test_rate_limits_and_outages_are_retried_with_backoff(world, monkeypatch):
         assert row.last_failure_at is not None and row.last_success_at is not None, "the earlier sync is kept"
         assert row.last_error.startswith("Rate limit exceeded") and row.meta["http_status"] == 429
         assert db.execute(select(VulnerabilityRecord)).first() is not None, "a failed sync keeps the cache"
+
+
+def test_one_request_per_key_per_interval_across_callers(admin, world, monkeypatch):
+    """Wordfence warns, then suspends, keys that exceed ~1 download per 30 minutes: CyberWatch never does."""
+    monkeypatch.setattr(get_settings(), "wordfence_min_interval_minutes", 35)
+    with platform_session() as db:
+        assert service.refresh_wordfence(db)["state"] == "ok"
+        db.commit()
+        r = service.refresh_wordfence(db)  # a second sync minutes later
+        db.commit()
+    assert r["state"] == "deferred" and "about one feed download per key every 30 minutes" in r["detail"]
+    assert len(world.wf_paths) == 1, "held back before anything is sent"
+    when = providers.next_request_at("wf-test-key")
+    assert when is not None and 34 * 60 <= (when - utcnow()).total_seconds() <= 35 * 60
+    # Retest from the admin page with the same key: refused with the reason, no request.
+    r = admin.post("/api/v1/admin/integrations/wordfence/test")
+    assert r.status_code == 422 and "Held back to protect the API key" in r.json()["error"]["message"]
+    assert len(world.wf_paths) == 1
+    # A different key has its own allowance (it is sent; Wordfence decides).
+    r = admin.put("/api/v1/admin/integrations/wordfence", json={"values": {"api_key": "another-key-1234"}})
+    assert r.status_code == 422 and "HTTP 401" in r.json()["error"]["message"] and len(world.wf_paths) == 2
+    with platform_session() as db:  # the budget never stores the key itself
+        budget = db.get(IntelProviderStatus, providers.BUDGET_ROW)
+        assert "wf-test-key" not in json.dumps(budget.meta) and "another-key" not in json.dumps(budget.meta)
+    # The automatic retry is never scheduled before the allowance returns.
+    with platform_session() as db:
+        nxt = service.schedule_sync_retry(db, 0)
+    assert (datetime.fromisoformat(nxt) - utcnow()).total_seconds() >= 34 * 60
 
 
 # ---------------------------------------------------------------- JSON parsing

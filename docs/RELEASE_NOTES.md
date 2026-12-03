@@ -4,6 +4,21 @@ How to update: `sudo bash /opt/cyberwatch/deploy/scripts/update.sh` (backup, pul
 see DEPLOYMENT.md section 6). Roll back with `--rollback` (refused across database migrations: restore the backup
 taken by the update instead).
 
+## Wordfence: per-key request budget (after Wordfence's rate-limit warning) - 2026-12-03
+
+**Database migrations: none.** Rollback with `update.sh --rollback` is safe.
+
+- Wordfence warned that the API key exceeded its rate limit (continued excess can suspend the key). CyberWatch now
+  sends at most one Wordfence request per key every 35 minutes (`CW_WORDFENCE_MIN_INTERVAL_MINUTES`), from all
+  processes together, and nothing for an hour after any HTTP 429. Requests over the budget are held back without
+  sending, with the time the next one is allowed.
+- Automatic retries after a rate limit now start at 40 minutes (were 10) and never run before the allowance returns.
+- Investigations that need fresh data no longer trigger a download while the key is held back.
+- Integrations card: shows until when no request will be sent.
+
+After the update: do not press Save and test, Retest or Sync now until an hour after the last warning. Then press
+**Save and test once**; the import follows from that single download.
+
 ## Wordfence Intelligence API v3 (fixes "Wordfence answered HTTP 410") - 2026-11-30
 
 **Database migration 0019** (adds columns only; run automatically). Rollback needs the backup taken by the update.

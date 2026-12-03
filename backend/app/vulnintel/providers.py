@@ -368,6 +368,110 @@ def _retry_after(headers: Any) -> float | None:
         return None
 
 
+# ---------------------------------------------------------------- Wordfence request budget (per key)
+#
+# Wordfence allows about one feed download per key every 30 minutes and warns, then suspends, keys that keep
+# exceeding it. Every Wordfence request from any process (API key test, worker sync, CLI check) first reserves a
+# slot here, in the database, per key fingerprint (never the key): at most one request per
+# CW_WORDFENCE_MIN_INTERVAL_MINUTES, and none for an hour after Wordfence answered HTTP 429. Kept in its own
+# intel_provider_status row ("wordfence_budget") so status updates of the sync never overwrite it.
+
+BUDGET_ROW = "wordfence_budget"
+
+RATE_LIMIT_HOLD_SECONDS = 3600
+
+
+def _fingerprint(key: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(key.strip().encode()).hexdigest()[:12]
+
+
+def _budget(key: str, mutate) -> Any:
+    """Run ``mutate(entry, now) -> result`` on this key's budget entry under a row lock, and save it."""
+    from datetime import datetime, timezone
+
+    from sqlalchemy import select
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    from app.db.session import platform_session
+    from app.models import IntelProviderStatus
+
+    now = datetime.now(timezone.utc)
+    with platform_session() as db:
+        db.execute(pg_insert(IntelProviderStatus).values(provider=BUDGET_ROW, state="budget", records=0, meta={})
+                   .on_conflict_do_nothing(index_elements=["provider"]))
+        row = db.execute(select(IntelProviderStatus).where(IntelProviderStatus.provider == BUDGET_ROW)
+                         .with_for_update()).scalar_one()
+        meta = dict(row.meta or {})
+        budgets = dict(meta.get("request_budget") or {})
+        fp = _fingerprint(key)
+        entry = dict(budgets.get(fp) or {})
+        result = mutate(entry, now)
+        budgets[fp] = entry
+        meta["request_budget"] = dict(sorted(budgets.items(), key=lambda kv: kv[1].get("last_request_at", ""))[-5:])
+        row.meta = meta
+        db.commit()
+    return result
+
+
+def next_request_at(key: str):
+    """When this key may make its next Wordfence request (None = now). Read-only."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.db.session import platform_session
+    from app.models import IntelProviderStatus
+
+    with platform_session() as db:
+        row = db.get(IntelProviderStatus, BUDGET_ROW)
+        entry = ((row.meta or {}).get("request_budget") or {}).get(_fingerprint(key)) if row else None
+    if not entry:
+        return None
+    gap = timedelta(minutes=get_settings().wordfence_min_interval_minutes)
+    times = []
+    if entry.get("last_request_at"):
+        times.append(datetime.fromisoformat(entry["last_request_at"]) + gap)
+    if entry.get("blocked_until"):
+        times.append(datetime.fromisoformat(entry["blocked_until"]))
+    when = max(times) if times else None
+    return when if when and when > datetime.now(timezone.utc) else None
+
+
+def reserve_request(key: str) -> None:
+    """Take this key's request slot, or raise ProviderError(state="deferred") saying when the next one is allowed."""
+    from datetime import datetime, timedelta
+
+    gap = timedelta(minutes=get_settings().wordfence_min_interval_minutes)
+
+    def take(entry: dict, now) -> Any:
+        last = datetime.fromisoformat(entry["last_request_at"]) if entry.get("last_request_at") else None
+        blocked = datetime.fromisoformat(entry["blocked_until"]) if entry.get("blocked_until") else None
+        spaced = (last + gap) if last and gap else None
+        wait_until = max([t for t in (spaced, blocked) if t], default=None)
+        if wait_until and wait_until > now:
+            return wait_until, bool(blocked and blocked >= (spaced or blocked))
+        entry["last_request_at"] = now.isoformat()
+        return None
+
+    held = _budget(key, take)
+    if held is not None:
+        wait_until, after_429 = held
+        reason = ("Wordfence answered HTTP 429 (rate limit) for this key, so CyberWatch waits an hour" if after_429
+                  else "Wordfence allows about one feed download per key every 30 minutes")
+        raise ProviderError("wordfence", f"Held back to protect the API key: {reason}. The next request for this key "
+                                         f"is allowed after {wait_until:%d %b %H:%M} UTC; nothing was sent.",
+                            "deferred", None)
+
+
+def block_key(key: str, seconds: int = RATE_LIMIT_HOLD_SECONDS) -> None:
+    from datetime import timedelta
+
+    def hold(entry: dict, now) -> None:
+        entry["blocked_until"] = (now + timedelta(seconds=seconds)).isoformat()
+
+    _budget(key, hold)
+
+
 class Wordfence:
     name = "wordfence"
     api_version = WF_API_VERSION
@@ -405,6 +509,7 @@ class Wordfence:
         self._check_base()
         url = self.url(feed)
         delay = 5.0
+        reserve_request(self.key)  # counts against the key's allowance (raises "deferred" when spent)
         for attempt in range(1, retries + 1):
             try:
                 r = _get(self.name, url, headers={"Authorization": f"Bearer {self.key.strip()}"},
@@ -419,6 +524,8 @@ class Wordfence:
             if r.status == 200:
                 log.info("wordfence_request", endpoint=url, status=200, bytes=len(r.body), truncated=r.truncated)
                 return r
+            if r.status == 429:
+                block_key(self.key)  # Wordfence said stop: no request for this key for an hour, from any process
             message = wordfence_http_error(r.status, r.body, url)
             log.warning("wordfence_request", endpoint=url, status=r.status, attempt=attempt, provider_message=message)
             wait = _retry_after(r.headers)

@@ -483,9 +483,14 @@ def _wordfence_intel(db: Session) -> dict[str, Any]:
     from sqlalchemy import func
 
     from app.models import IntelProviderStatus, VulnerabilityRecord
-    from app.vulnintel.providers import WF_API_VERSION, Wordfence
+    from app.vulnintel.providers import WF_API_VERSION, Wordfence, next_request_at
 
     row = db.get(IntelProviderStatus, "wordfence")
+    key = get_settings().wordfence_api_key
+    try:
+        next_allowed = next_request_at(key) if key else None
+    except Exception:  # noqa: BLE001 - informational only
+        next_allowed = None
     wf = Wordfence(key="")
     meta = dict(row.meta or {}) if row else {}
     return {"api_version": WF_API_VERSION, "feed": meta.get("feed") or wf.feed, "endpoint": meta.get("endpoint")
@@ -497,7 +502,8 @@ def _wordfence_intel(db: Session) -> dict[str, Any]:
             "last_attempt_at": row.last_attempt_at if row else None,
             "last_failure_at": row.last_failure_at if row else None,
             "last_error": row.last_error if row else None, "http_status": meta.get("http_status"),
-            "note": meta.get("note"), "next_retry_at": meta.get("next_retry_at")}
+            "note": meta.get("note"), "next_retry_at": meta.get("next_retry_at"),
+            "next_request_allowed_at": next_allowed.isoformat() if next_allowed else None}
 
 
 def rotate(db: Session) -> int:
