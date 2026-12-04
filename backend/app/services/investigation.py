@@ -205,15 +205,19 @@ def _software(db: Session, website: Website, notes: list[str]) -> list[dict[str,
     out = []
     for c in report["components"][:80]:
         vulns = [{"id": f["external_id"], "title": f["title"], "cvss": f["cvss_score"], "rating": f["severity"],
-                  "cve": f["cve"], "patched_versions": f["patched_versions"],
+                  "cve": f["cve"], "patched_versions": f["patched_versions"], "fix_version": f["fix_version"],
                   "reference": (f["references"] or [None])[0], "confidence": f["confidence"],
+                  "needs_verification": f["needs_verification"], "possible_duplicate": f["possible_duplicate"],
                   "known_exploited": f["known_exploited"]}
                  for f in open_by.get((c["product"], c["root"], c["slug"]), [])]
-        vulns.sort(key=lambda x: -(x.get("cvss") or 0))
+        vulns.sort(key=lambda x: (not x["known_exploited"], -(x.get("cvss") or 0)))
         out.append({"type": c["type"], "slug": "wordpress" if c["type"] == "core" else c["slug"], "name": c["name"],
                     "root": c["root"], "version": c["version"], "latest": c["latest_version"],
                     "outdated": c["outdated"], "classification": c["classification"],
-                    "vulnerabilities": vulns[:10]})
+                    "recommended_version": (c.get("plan") or {}).get("recommended_version"),
+                    "exposure": (c.get("exposure") or {}).get("state"),
+                    # every open vulnerability (the old list stopped at 10 and was reported as "10 known")
+                    "vulnerability_count": len(vulns), "vulnerabilities": vulns})
     return out
 
 

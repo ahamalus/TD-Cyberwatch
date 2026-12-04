@@ -1,0 +1,887 @@
+{
+ "_source": "NVD CVE API 2.0 (services.nvd.nist.gov), fetched 2026-12-04; trimmed to the fields CyberWatch reads",
+ "records": {
+  "CVE-2023-6825": {
+   "totalResults": 1,
+   "vulnerabilities": [
+    {
+     "cve": {
+      "id": "CVE-2023-6825",
+      "sourceIdentifier": "security@wordfence.com",
+      "vulnStatus": "Modified",
+      "descriptions": [
+       {
+        "lang": "en",
+        "value": "The File Manager and File Manager Pro plugins for WordPress are vulnerable to Directory Traversal in versions up to, and including version 7.2.1 (free version) and 8.3.4 (Pro version) via the target parameter in the  mk_file_folder_manager_action_callback_shortcode function. This makes it possible for attackers to read the contents of arbitrary files on the server, which can contain sensitive information and to upload files into directories other than the intended directory for file uploads. The free version requires Administrator access for this vulnerability to be exploitable. The Pro version allows a file manager to be embedded via a shortcode and also allows admins to grant file handling privileges to other user levels, which could lead to this vulnerability being exploited by lower-level users."
+       }
+      ],
+      "metrics": {
+       "cvssMetricV31": [
+        {
+         "source": "security@wordfence.com",
+         "type": "Secondary",
+         "cvssData": {
+          "version": "3.1",
+          "vectorString": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H",
+          "baseScore": 9.9,
+          "baseSeverity": "CRITICAL",
+          "attackVector": "NETWORK",
+          "attackComplexity": "LOW",
+          "privilegesRequired": "LOW",
+          "userInteraction": "NONE",
+          "scope": "CHANGED",
+          "confidentialityImpact": "HIGH",
+          "integrityImpact": "HIGH",
+          "availabilityImpact": "HIGH"
+         },
+         "exploitabilityScore": 3.1,
+         "impactScore": 6.0
+        },
+        {
+         "source": "nvd@nist.gov",
+         "type": "Primary",
+         "cvssData": {
+          "version": "3.1",
+          "vectorString": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H",
+          "baseScore": 9.9,
+          "baseSeverity": "CRITICAL",
+          "attackVector": "NETWORK",
+          "attackComplexity": "LOW",
+          "privilegesRequired": "LOW",
+          "userInteraction": "NONE",
+          "scope": "CHANGED",
+          "confidentialityImpact": "HIGH",
+          "integrityImpact": "HIGH",
+          "availabilityImpact": "HIGH"
+         },
+         "exploitabilityScore": 3.1,
+         "impactScore": 6.0
+        }
+       ],
+       "ssvcV203": [
+        {
+         "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+         "ssvcData": {
+          "timestamp": "2024-08-08T17:49:43.088152Z",
+          "id": "CVE-2023-6825",
+          "options": [
+           {
+            "exploitation": "none"
+           },
+           {
+            "automatable": "no"
+           },
+           {
+            "technicalImpact": "total"
+           }
+          ],
+          "role": "CISA Coordinator",
+          "version": "2.0.3"
+         }
+        }
+       ]
+      },
+      "weaknesses": [
+       {
+        "source": "security@wordfence.com",
+        "type": "Secondary",
+        "description": [
+         {
+          "lang": "en",
+          "value": "CWE-23"
+         }
+        ]
+       },
+       {
+        "source": "nvd@nist.gov",
+        "type": "Secondary",
+        "description": [
+         {
+          "lang": "en",
+          "value": "CWE-22"
+         }
+        ]
+       }
+      ],
+      "configurations": [
+       {
+        "nodes": [
+         {
+          "operator": "OR",
+          "negate": false,
+          "cpeMatch": [
+           {
+            "vulnerable": true,
+            "criteria": "cpe:2.3:a:mndpsingh287:file_manager:*:*:*:*:free:wordpress:*:*",
+            "versionEndIncluding": "7.2.1",
+            "matchCriteriaId": "8A3469FC-AC6C-4E02-BB59-C40DC731C47E"
+           },
+           {
+            "vulnerable": true,
+            "criteria": "cpe:2.3:a:mndpsingh287:file_manager:*:*:*:*:pro:wordpress:*:*",
+            "versionEndIncluding": "8.3.4",
+            "matchCriteriaId": "4C3BE4E5-2291-4FEE-9EAE-50BA86E900E0"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "CVE-2024-1364": {
+   "totalResults": 1,
+   "vulnerabilities": [
+    {
+     "cve": {
+      "id": "CVE-2024-1364",
+      "sourceIdentifier": "security@wordfence.com",
+      "vulnStatus": "Modified",
+      "descriptions": [
+       {
+        "lang": "en",
+        "value": "The Elementor Website Builder Pro plugin for WordPress is vulnerable to Stored Cross-Site Scripting via widget's custom_id in all versions up to, and including, 3.20.1 due to insufficient input sanitization and output escaping on user supplied attributes. This makes it possible for authenticated attackers with contributor-level and above permissions to inject arbitrary web scripts in pages that will execute whenever a user accesses an injected page."
+       }
+      ],
+      "metrics": {
+       "cvssMetricV31": [
+        {
+         "source": "security@wordfence.com",
+         "type": "Secondary",
+         "cvssData": {
+          "version": "3.1",
+          "vectorString": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:L/I:L/A:N",
+          "baseScore": 6.4,
+          "baseSeverity": "MEDIUM",
+          "attackVector": "NETWORK",
+          "attackComplexity": "LOW",
+          "privilegesRequired": "LOW",
+          "userInteraction": "NONE",
+          "scope": "CHANGED",
+          "confidentialityImpact": "LOW",
+          "integrityImpact": "LOW",
+          "availabilityImpact": "NONE"
+         },
+         "exploitabilityScore": 3.1,
+         "impactScore": 2.7
+        },
+        {
+         "source": "nvd@nist.gov",
+         "type": "Primary",
+         "cvssData": {
+          "version": "3.1",
+          "vectorString": "CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:N",
+          "baseScore": 5.4,
+          "baseSeverity": "MEDIUM",
+          "attackVector": "NETWORK",
+          "attackComplexity": "LOW",
+          "privilegesRequired": "LOW",
+          "userInteraction": "REQUIRED",
+          "scope": "CHANGED",
+          "confidentialityImpact": "LOW",
+          "integrityImpact": "LOW",
+          "availabilityImpact": "NONE"
+         },
+         "exploitabilityScore": 2.3,
+         "impactScore": 2.7
+        }
+       ],
+       "ssvcV203": [
+        {
+         "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+         "ssvcData": {
+          "timestamp": "2024-08-01T19:07:22.032097Z",
+          "id": "CVE-2024-1364",
+          "options": [
+           {
+            "exploitation": "none"
+           },
+           {
+            "automatable": "no"
+           },
+           {
+            "technicalImpact": "partial"
+           }
+          ],
+          "role": "CISA Coordinator",
+          "version": "2.0.3"
+         }
+        }
+       ]
+      },
+      "weaknesses": [
+       {
+        "source": "security@wordfence.com",
+        "type": "Secondary",
+        "description": [
+         {
+          "lang": "en",
+          "value": "CWE-79"
+         }
+        ]
+       },
+       {
+        "source": "nvd@nist.gov",
+        "type": "Secondary",
+        "description": [
+         {
+          "lang": "en",
+          "value": "CWE-79"
+         }
+        ]
+       }
+      ],
+      "configurations": [
+       {
+        "nodes": [
+         {
+          "operator": "OR",
+          "negate": false,
+          "cpeMatch": [
+           {
+            "vulnerable": true,
+            "criteria": "cpe:2.3:a:elementor:elementor_pro:*:*:*:*:*:wordpress:*:*",
+            "versionEndExcluding": "3.20.2",
+            "matchCriteriaId": "54AA928F-75E2-4C91-80CB-091A72787A17"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "CVE-2024-50555": {
+   "totalResults": 1,
+   "vulnerabilities": [
+    {
+     "cve": {
+      "id": "CVE-2024-50555",
+      "sourceIdentifier": "audit@patchstack.com",
+      "vulnStatus": "Deferred",
+      "descriptions": [
+       {
+        "lang": "en",
+        "value": "Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting') vulnerability in Elementor Elementor Website Builder elementor allows Stored XSS.This issue affects Elementor Website Builder: from n/a through <= 3.29.0."
+       }
+      ],
+      "metrics": {
+       "cvssMetricV31": [
+        {
+         "source": "audit@patchstack.com",
+         "type": "Secondary",
+         "cvssData": {
+          "version": "3.1",
+          "vectorString": "CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:L",
+          "baseScore": 6.5,
+          "baseSeverity": "MEDIUM",
+          "attackVector": "NETWORK",
+          "attackComplexity": "LOW",
+          "privilegesRequired": "LOW",
+          "userInteraction": "REQUIRED",
+          "scope": "CHANGED",
+          "confidentialityImpact": "LOW",
+          "integrityImpact": "LOW",
+          "availabilityImpact": "LOW"
+         },
+         "exploitabilityScore": 2.3,
+         "impactScore": 3.7
+        },
+        {
+         "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+         "type": "Secondary",
+         "cvssData": {
+          "version": "3.1",
+          "vectorString": "CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:L",
+          "baseScore": 6.5,
+          "baseSeverity": "MEDIUM",
+          "attackVector": "NETWORK",
+          "attackComplexity": "LOW",
+          "privilegesRequired": "LOW",
+          "userInteraction": "REQUIRED",
+          "scope": "CHANGED",
+          "confidentialityImpact": "LOW",
+          "integrityImpact": "LOW",
+          "availabilityImpact": "LOW"
+         },
+         "exploitabilityScore": 2.3,
+         "impactScore": 3.7
+        }
+       ],
+       "ssvcV203": [
+        {
+         "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+         "ssvcData": {
+          "timestamp": "2026-02-27T16:55:14.643816Z",
+          "id": "CVE-2024-50555",
+          "options": [
+           {
+            "exploitation": "none"
+           },
+           {
+            "automatable": "no"
+           },
+           {
+            "technicalImpact": "partial"
+           }
+          ],
+          "role": "CISA Coordinator",
+          "version": "2.0.3"
+         }
+        }
+       ]
+      },
+      "weaknesses": [
+       {
+        "source": "audit@patchstack.com",
+        "type": "Secondary",
+        "description": [
+         {
+          "lang": "en",
+          "value": "CWE-79"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "CVE-2026-103065": {
+   "totalResults": 1,
+   "vulnerabilities": [
+    {
+     "cve": {
+      "id": "CVE-2026-103065",
+      "sourceIdentifier": "audit@patchstack.com",
+      "vulnStatus": "Deferred",
+      "descriptions": [
+       {
+        "lang": "en",
+        "value": "Improper Validation of Specified Quantity in Input vulnerability in Themeum Kirki kirki allows Accessing Functionality Not Properly Constrained by ACLs.This issue affects Kirki: from n/a through 6.3.1."
+       }
+      ],
+      "metrics": {
+       "cvssMetricV31": [
+        {
+         "source": "audit@patchstack.com",
+         "type": "Secondary",
+         "cvssData": {
+          "version": "3.1",
+          "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N",
+          "baseScore": 8.2,
+          "baseSeverity": "HIGH",
+          "attackVector": "NETWORK",
+          "attackComplexity": "LOW",
+          "privilegesRequired": "NONE",
+          "userInteraction": "NONE",
+          "scope": "UNCHANGED",
+          "confidentialityImpact": "HIGH",
+          "integrityImpact": "LOW",
+          "availabilityImpact": "NONE"
+         },
+         "exploitabilityScore": 3.9,
+         "impactScore": 4.2
+        }
+       ],
+       "ssvcV203": [
+        {
+         "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+         "ssvcData": {
+          "timestamp": "2026-10-03T15:10:09.710037Z",
+          "id": "CVE-2026-103065",
+          "options": [
+           {
+            "exploitation": "none"
+           },
+           {
+            "automatable": "yes"
+           },
+           {
+            "technicalImpact": "partial"
+           }
+          ],
+          "role": "CISA Coordinator",
+          "version": "2.0.3"
+         }
+        }
+       ]
+      },
+      "weaknesses": [
+       {
+        "source": "audit@patchstack.com",
+        "type": "Secondary",
+        "description": [
+         {
+          "lang": "en",
+          "value": "CWE-1284"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "CVE-2026-111577": {
+   "totalResults": 1,
+   "vulnerabilities": [
+    {
+     "cve": {
+      "id": "CVE-2026-111577",
+      "sourceIdentifier": "contact@wpscan.com",
+      "vulnStatus": "Deferred",
+      "descriptions": [
+       {
+        "lang": "en",
+        "value": "The GoSMTP  WordPress plugin before 1.2.5 does not perform a settings-management authorization check on its SMTP configuration page, which is gated only on the GoSMTP  WordPress plugin before 1.2.5-activation capability, allowing users with a delegated role below administrator to change outbound mail delivery and achieve administrator account takeover."
+       }
+      ],
+      "metrics": {
+       "cvssMetricV31": [
+        {
+         "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+         "type": "Secondary",
+         "cvssData": {
+          "version": "3.1",
+          "vectorString": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+          "baseScore": 7.2,
+          "baseSeverity": "HIGH",
+          "attackVector": "NETWORK",
+          "attackComplexity": "LOW",
+          "privilegesRequired": "HIGH",
+          "userInteraction": "NONE",
+          "scope": "UNCHANGED",
+          "confidentialityImpact": "HIGH",
+          "integrityImpact": "HIGH",
+          "availabilityImpact": "HIGH"
+         },
+         "exploitabilityScore": 1.2,
+         "impactScore": 5.9
+        }
+       ],
+       "ssvcV203": [
+        {
+         "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+         "ssvcData": {
+          "timestamp": "2026-10-28T17:43:51.377650Z",
+          "id": "CVE-2026-111577",
+          "options": [
+           {
+            "exploitation": "none"
+           },
+           {
+            "automatable": "no"
+           },
+           {
+            "technicalImpact": "total"
+           }
+          ],
+          "role": "CISA Coordinator",
+          "version": "2.0.3"
+         }
+        }
+       ]
+      },
+      "weaknesses": [
+       {
+        "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+        "type": "Secondary",
+        "description": [
+         {
+          "lang": "en",
+          "value": "CWE-269"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "CVE-2026-16747": {
+   "totalResults": 1,
+   "vulnerabilities": [
+    {
+     "cve": {
+      "id": "CVE-2026-16747",
+      "sourceIdentifier": "contact@wpscan.com",
+      "vulnStatus": "Deferred",
+      "descriptions": [
+       {
+        "lang": "en",
+        "value": "The Kirki WordPress plugin before 6.2.1 does not properly authorise its front-end form submission REST routes and passes attacker-controlled input through shortcode execution, allowing unauthenticated users to run any shortcode registered on the site, which on a default install leads to disclosure of the site administrator's email address and an arbitrary-recipient mail relay from the victim's domain."
+       }
+      ],
+      "metrics": {
+       "cvssMetricV31": [
+        {
+         "source": "contact@wpscan.com",
+         "type": "Secondary",
+         "cvssData": {
+          "version": "3.1",
+          "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+          "baseScore": 6.5,
+          "baseSeverity": "MEDIUM",
+          "attackVector": "NETWORK",
+          "attackComplexity": "LOW",
+          "privilegesRequired": "NONE",
+          "userInteraction": "NONE",
+          "scope": "UNCHANGED",
+          "confidentialityImpact": "LOW",
+          "integrityImpact": "LOW",
+          "availabilityImpact": "NONE"
+         },
+         "exploitabilityScore": 3.9,
+         "impactScore": 2.5
+        }
+       ],
+       "ssvcV203": [
+        {
+         "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+         "ssvcData": {
+          "timestamp": "2026-08-12T12:10:35.896283Z",
+          "id": "CVE-2026-16747",
+          "options": [
+           {
+            "exploitation": "none"
+           },
+           {
+            "automatable": "yes"
+           },
+           {
+            "technicalImpact": "partial"
+           }
+          ],
+          "role": "CISA Coordinator",
+          "version": "2.0.3"
+         }
+        }
+       ]
+      },
+      "weaknesses": [
+       {
+        "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+        "type": "Secondary",
+        "description": [
+         {
+          "lang": "en",
+          "value": "CWE-74"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "CVE-2026-19949": {
+   "totalResults": 1,
+   "vulnerabilities": [
+    {
+     "cve": {
+      "id": "CVE-2026-19949",
+      "sourceIdentifier": "security@wordfence.com",
+      "vulnStatus": "Deferred",
+      "descriptions": [
+       {
+        "lang": "en",
+        "value": "The All-in-One WP Migration and Backup plugin for WordPress is vulnerable to SQL Injection via archive restore functionality in all versions up to, and including, 7.109 due to insufficient escaping on the user supplied parameter and lack of sufficient preparation on the existing SQL query. This makes it possible for unauthenticated attackers to append additional SQL queries into already existing queries that can be used to extract sensitive information from the database. This can be leveraged to obtain the ai1wm_secret_key when a site administrator performs an archive restore and achieve remote code execution once able to leverage the ai1wm_secret_key value."
+       }
+      ],
+      "metrics": {
+       "cvssMetricV31": [
+        {
+         "source": "security@wordfence.com",
+         "type": "Secondary",
+         "cvssData": {
+          "version": "3.1",
+          "vectorString": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+          "baseScore": 8.8,
+          "baseSeverity": "HIGH",
+          "attackVector": "NETWORK",
+          "attackComplexity": "LOW",
+          "privilegesRequired": "LOW",
+          "userInteraction": "NONE",
+          "scope": "UNCHANGED",
+          "confidentialityImpact": "HIGH",
+          "integrityImpact": "HIGH",
+          "availabilityImpact": "HIGH"
+         },
+         "exploitabilityScore": 2.8,
+         "impactScore": 5.9
+        }
+       ],
+       "ssvcV203": [
+        {
+         "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+         "ssvcData": {
+          "timestamp": "2026-08-27T15:06:29.932041Z",
+          "id": "CVE-2026-19949",
+          "options": [
+           {
+            "exploitation": "none"
+           },
+           {
+            "automatable": "no"
+           },
+           {
+            "technicalImpact": "total"
+           }
+          ],
+          "role": "CISA Coordinator",
+          "version": "2.0.3"
+         }
+        }
+       ]
+      },
+      "weaknesses": [
+       {
+        "source": "security@wordfence.com",
+        "type": "Secondary",
+        "description": [
+         {
+          "lang": "en",
+          "value": "CWE-89"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "CVE-2026-32475": {
+   "totalResults": 1,
+   "vulnerabilities": [
+    {
+     "cve": {
+      "id": "CVE-2026-32475",
+      "sourceIdentifier": "audit@patchstack.com",
+      "vulnStatus": "Deferred",
+      "descriptions": [
+       {
+        "lang": "en",
+        "value": "Unrestricted Upload of File with Dangerous Type vulnerability in Elementor Elementor Pro allows Using Malicious Files.\n\nThis issue affects Elementor Pro: from n/a through 4.2.1."
+       }
+      ],
+      "metrics": {
+       "cvssMetricV31": [
+        {
+         "source": "audit@patchstack.com",
+         "type": "Secondary",
+         "cvssData": {
+          "version": "3.1",
+          "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:H/I:H/A:H",
+          "baseScore": 9.0,
+          "baseSeverity": "CRITICAL",
+          "attackVector": "NETWORK",
+          "attackComplexity": "HIGH",
+          "privilegesRequired": "NONE",
+          "userInteraction": "NONE",
+          "scope": "CHANGED",
+          "confidentialityImpact": "HIGH",
+          "integrityImpact": "HIGH",
+          "availabilityImpact": "HIGH"
+         },
+         "exploitabilityScore": 2.2,
+         "impactScore": 6.0
+        }
+       ],
+       "ssvcV203": [
+        {
+         "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+         "ssvcData": {
+          "timestamp": "2026-08-19T19:30:01.178982Z",
+          "id": "CVE-2026-32475",
+          "options": [
+           {
+            "exploitation": "none"
+           },
+           {
+            "automatable": "no"
+           },
+           {
+            "technicalImpact": "total"
+           }
+          ],
+          "role": "CISA Coordinator",
+          "version": "2.0.3"
+         }
+        }
+       ]
+      },
+      "weaknesses": [
+       {
+        "source": "audit@patchstack.com",
+        "type": "Secondary",
+        "description": [
+         {
+          "lang": "en",
+          "value": "CWE-434"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "CVE-2026-65640": {
+   "totalResults": 1,
+   "vulnerabilities": [
+    {
+     "cve": {
+      "id": "CVE-2026-65640",
+      "sourceIdentifier": "support@hackerone.com",
+      "vulnStatus": "Awaiting Analysis",
+      "descriptions": [
+       {
+        "lang": "en",
+        "value": "WordPress is vulnerable to a remote code execution vulnerability via malicious Postscript file upload by an Author level user or higher.\n\nPrerequisites:\n* Imagick and Ghostscript in use on the server\n* A malicious user with the `upload_files` capability\n\nThis issue affects all versions of WordPress. Version 7.0.4 has been released, containing a fix for the vulnerability, and as a courtesy to users on older branches the fix has been backported to all branches back to 4.7."
+       }
+      ],
+      "metrics": {
+       "cvssMetricV30": [
+        {
+         "source": "support@hackerone.com",
+         "type": "Secondary",
+         "cvssData": {
+          "version": "3.0",
+          "vectorString": "CVSS:3.0/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+          "baseScore": 8.8,
+          "baseSeverity": "HIGH",
+          "attackVector": "NETWORK",
+          "attackComplexity": "LOW",
+          "privilegesRequired": "LOW",
+          "userInteraction": "NONE",
+          "scope": "UNCHANGED",
+          "confidentialityImpact": "HIGH",
+          "integrityImpact": "HIGH",
+          "availabilityImpact": "HIGH"
+         },
+         "exploitabilityScore": 2.8,
+         "impactScore": 5.9
+        }
+       ],
+       "ssvcV203": [
+        {
+         "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+         "ssvcData": {
+          "timestamp": "2026-08-18T15:17:06.853108Z",
+          "id": "CVE-2026-65640",
+          "options": [
+           {
+            "exploitation": "none"
+           },
+           {
+            "automatable": "no"
+           },
+           {
+            "technicalImpact": "total"
+           }
+          ],
+          "role": "CISA Coordinator",
+          "version": "2.0.3"
+         }
+        }
+       ]
+      },
+      "weaknesses": [
+       {
+        "source": "support@hackerone.com",
+        "type": "Secondary",
+        "description": [
+         {
+          "lang": "en",
+          "value": "CWE-434"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "CVE-2026-96768": {
+   "totalResults": 1,
+   "vulnerabilities": [
+    {
+     "cve": {
+      "id": "CVE-2026-96768",
+      "sourceIdentifier": "security@wordfence.com",
+      "vulnStatus": "Deferred",
+      "descriptions": [
+       {
+        "lang": "en",
+        "value": "The GoSMTP Pro plugin for WordPress is vulnerable to Stored Cross-Site Scripting via Comment Content via Email Log Body in all versions up to, and including, 1.2.3 due to insufficient input sanitization and output escaping. This makes it possible for unauthenticated attackers to inject arbitrary web scripts in pages that will execute whenever a user accesses an injected page. The exploit is made possible because WordPress comment kses does not strip entity-encoded tag delimiters, allowing the payload to pass moderation as safe text before being decoded into live HTML by core email notification functions and written verbatim into the plugin's email log database table."
+       }
+      ],
+      "metrics": {
+       "cvssMetricV31": [
+        {
+         "source": "security@wordfence.com",
+         "type": "Secondary",
+         "cvssData": {
+          "version": "3.1",
+          "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:L/I:L/A:N",
+          "baseScore": 7.2,
+          "baseSeverity": "HIGH",
+          "attackVector": "NETWORK",
+          "attackComplexity": "LOW",
+          "privilegesRequired": "NONE",
+          "userInteraction": "NONE",
+          "scope": "CHANGED",
+          "confidentialityImpact": "LOW",
+          "integrityImpact": "LOW",
+          "availabilityImpact": "NONE"
+         },
+         "exploitabilityScore": 3.9,
+         "impactScore": 2.7
+        }
+       ],
+       "ssvcV203": [
+        {
+         "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+         "ssvcData": {
+          "timestamp": "2026-10-16T14:33:30.752560Z",
+          "id": "CVE-2026-96768",
+          "options": [
+           {
+            "exploitation": "none"
+           },
+           {
+            "automatable": "no"
+           },
+           {
+            "technicalImpact": "partial"
+           }
+          ],
+          "role": "CISA Coordinator",
+          "version": "2.0.3"
+         }
+        }
+       ]
+      },
+      "weaknesses": [
+       {
+        "source": "security@wordfence.com",
+        "type": "Secondary",
+        "description": [
+         {
+          "lang": "en",
+          "value": "CWE-79"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  }
+ }
+}

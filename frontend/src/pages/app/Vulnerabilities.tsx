@@ -1,4 +1,5 @@
-import { Alert, Anchor, Badge, Box, Button, Card, Group, SimpleGrid, Stack, Text, Tooltip } from "@mantine/core";
+import { Alert, Anchor, Badge, Box, Button, Card, Group, List, SimpleGrid, Stack, Text, Tooltip } from "@mantine/core";
+import { useState } from "react";
 import { notifications } from "@mantine/notifications";
 import { IconAlertTriangle, IconRefresh } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,6 +24,42 @@ export interface Component {
   vuln_info: string;
   evaluated_at: string | null;
   open_findings: number;
+  needs_verification?: number;
+  worst_cvss?: number | null;
+  plan?: ComponentPlan;
+  exposure?: Exposure;
+}
+
+export interface ComponentPlan {
+  action: "update" | "remove_or_replace" | "replace" | "none";
+  method: "wordpress_org" | "vendor_manual" | "manual_core";
+  installed_version: string | null;
+  required_version: string | null;
+  recommended_version: string | null;
+  latest_version: string | null;
+  maintained: string;
+  notes: string[];
+  summary: string;
+  steps: string[];
+  rollback: string;
+  automatable: boolean;
+  authorisation: string;
+}
+
+export interface Exposure {
+  state: "compromise_indicators" | "exposed_no_indicators" | "no_indicators" | "not_checked";
+  summary: string;
+  indicators: { kind: string; path: string; detail: string }[];
+  not_checked: string[];
+  exposed: boolean;
+}
+
+export interface Explanation {
+  technical: Record<"what" | "how" | "who" | "authentication" | "consequences" | "exploitation" | "component" | "fixed_version" | "remediation" | "verification", string>;
+  executive: { summary: string; impact: string; decision: string; urgency: string };
+  cwe: string[];
+  sources: { name: string; id: string; scored_by?: string | null }[];
+  not_stated: string[];
 }
 
 export interface Finding {
@@ -48,6 +85,11 @@ export interface Finding {
   kev_due: string | null;
   kev_action: string | null;
   nvd_description: string | null;
+  nvd_score?: number | null;
+  verification?: { code: string; detail: string; blocking: boolean }[];
+  needs_verification?: boolean;
+  possible_duplicate?: boolean;
+  explanation?: Explanation;
   description?: string | null;
   remediation?: string | null;
   cwe?: string | null;
@@ -207,6 +249,14 @@ export function SoftwareVulnerabilitiesPanel({ websiteId }: { websiteId: string 
         )}
       </Section>
 
+      {d.components.some((c) => c.plan && c.plan.action !== "none") && (
+        <Section title="Remediation plans" description="What to do for each affected component, how safe it is to do it, and whether there are signs it was already exploited. A vulnerable version means exposure; it does not by itself mean the site was compromised.">
+          <Stack gap="sm">
+            {d.components.filter((c) => c.plan && c.plan.action !== "none").map((c) => <ComponentPlanCard key={`${c.product}:${c.root}:${c.slug}`} c={c} />)}
+          </Stack>
+        </Section>
+      )}
+
       {remediated.length > 0 && (
         <Section title={`Remediated (${remediated.length})`} description="Vulnerabilities that affected this website and no longer do. Kept as history.">
           <DataTable<Finding>
@@ -269,8 +319,16 @@ function FindingCard({ f, label }: { f: Finding; label: string }) {
             {f.cve}
           </Anchor>
         )}
-        <Text size="xs">{f.confidence === "confirmed" ? "Confirmed for this version" : "Potential: version could not be compared"}</Text>
+        <Text size="xs">{f.confidence === "confirmed" ? "Confirmed for this version" : f.needs_verification ? "Needs verification before it is treated as confirmed" : "Potential: version could not be compared"}</Text>
+        {f.possible_duplicate && <Badge size="xs" color="gray" variant="light">Possible duplicate</Badge>}
       </Group>
+      {(f.verification ?? []).length > 0 && (
+        <Stack gap={2} mt={6}>
+          {(f.verification ?? []).map((v) => (
+            <Text key={v.code} size="xs" c={v.blocking ? "amber.8" : "dimmed"}>{v.blocking ? "Verify: " : "Note: "}{v.detail}</Text>
+          ))}
+        </Stack>
+      )}
       <Text size="sm" mt={6}>
         {fix ? `Fix: update to ${fix} or later.` : "No fixed version is published yet: remove or replace this software, or apply the vendor's mitigation."}
       </Text>
@@ -278,6 +336,7 @@ function FindingCard({ f, label }: { f: Finding; label: string }) {
       {f.remediation && <Text size="xs" mt={4}>Wordfence remediation: {f.remediation}</Text>}
       {f.cwe && <Text size="xs" c="dimmed">Weakness: {f.cwe}</Text>}
       {(f.description || f.nvd_description) && <Text size="xs" c="dimmed" mt={4} lineClamp={4}>{f.description || f.nvd_description}</Text>}
+      {f.explanation && <ExplanationBlock e={f.explanation} />}
       {f.references.filter(safeLink).length > 0 && (
         <Group gap="sm" mt={4}>
           {f.references.filter(safeLink).slice(0, 3).map((r, i) => (
@@ -286,5 +345,127 @@ function FindingCard({ f, label }: { f: Finding; label: string }) {
         </Group>
       )}
     </Card>
+  );
+}
+
+const EXPLANATION_ROWS: [keyof Explanation["technical"], string][] = [
+  ["what", "What it is"], ["how", "How it works"], ["who", "Who could exploit it"], ["authentication", "Login required"],
+  ["consequences", "Possible consequences"], ["exploitation", "Known exploitation"], ["component", "Affected component"],
+  ["fixed_version", "Fixed version"], ["remediation", "Safest remediation"], ["verification", "How the fix is verified"],
+];
+
+/** The 10-point explanation (technical) or the executive summary, built only from the vulnerability sources. */
+export function ExplanationBlock({ e }: { e: Explanation }) {
+  const [open, setOpen] = useState<"none" | "technical" | "executive">("none");
+  return (
+    <Box mt={6}>
+      <Group gap="xs">
+        <Button size="compact-xs" variant={open === "technical" ? "light" : "subtle"} onClick={() => setOpen(open === "technical" ? "none" : "technical")}>Technical explanation</Button>
+        <Button size="compact-xs" variant={open === "executive" ? "light" : "subtle"} onClick={() => setOpen(open === "executive" ? "none" : "executive")}>Executive summary</Button>
+      </Group>
+      {open === "technical" && (
+        <Stack gap={4} mt={6}>
+          {EXPLANATION_ROWS.map(([k, label]) => (
+            <Box key={k}><Text size="xs" fw={600}>{label}</Text><Text size="xs">{e.technical[k]}</Text></Box>
+          ))}
+          <Text size="xs" c="dimmed">Sources: {e.sources.map((s) => `${s.name} ${s.id}${s.scored_by ? ` (scored by ${s.scored_by})` : ""}`).join("; ")}{e.cwe.length ? ` · ${e.cwe.join(", ")}` : ""}</Text>
+        </Stack>
+      )}
+      {open === "executive" && (
+        <Stack gap={4} mt={6}>
+          <Text size="xs">{e.executive.summary}</Text>
+          <Text size="xs"><b>Business impact:</b> {e.executive.impact}</Text>
+          <Text size="xs"><b>Decision needed:</b> {e.executive.decision}</Text>
+          <Text size="xs"><b>Urgency:</b> {e.executive.urgency}</Text>
+        </Stack>
+      )}
+    </Box>
+  );
+}
+
+const EXPOSURE_BADGE: Record<Exposure["state"], [string, string]> = {
+  compromise_indicators: ["Signs of compromise", "threat"],
+  exposed_no_indicators: ["Exposed, no sign of exploitation", "amber"],
+  no_indicators: ["No indicators", "secure"],
+  not_checked: ["Not checked", "gray"],
+};
+const METHOD_LABEL: Record<ComponentPlan["method"], string> = {
+  wordpress_org: "wordpress.org package (Trust Data can install the verified official package after authorisation)",
+  vendor_manual: "Vendor update (premium or custom: guided manual update)",
+  manual_core: "WordPress core (manual update; the database update runs in wp-admin)",
+};
+
+/** One component's remediation plan and its exposure-versus-compromise assessment. */
+export function ComponentPlanCard({ c }: { c: Component }) {
+  const p = c.plan;
+  const x = c.exposure;
+  if (!p) return null;
+  const [label, color] = x ? EXPOSURE_BADGE[x.state] : ["", "gray"];
+  return (
+    <Card withBorder padding="sm">
+      <Group justify="space-between" wrap="nowrap" align="flex-start">
+        <Box>
+          <Text size="sm" fw={600}>{c.name} {c.version ?? ""}{c.root ? <Text span size="xs" c="dimmed" className="cw-mono"> /{c.root}</Text> : null}</Text>
+          <Text size="xs" c="dimmed">{METHOD_LABEL[p.method]}</Text>
+        </Box>
+        {x && <Badge color={color} variant="light" styles={{ root: { textTransform: "none" } }}>{label}</Badge>}
+      </Group>
+      <Text size="sm" mt={6}>{p.summary}</Text>
+      {p.notes.map((n) => <Text key={n} size="xs" c="dimmed">{n}</Text>)}
+      {x && <Text size="xs" mt={6}>{x.summary}</Text>}
+      {x && x.indicators.map((i) => <Text key={`${i.kind}${i.path}${i.detail}`} size="xs" c="threat.7" className="cw-mono">{i.detail} · {i.path}</Text>)}
+      {x && <Text size="xs" c="dimmed">Not checked yet (needs the WordPress connector): {x.not_checked.join("; ")}.</Text>}
+      <Text size="xs" fw={600} mt={6}>Steps</Text>
+      <List size="xs" type="ordered">{p.steps.map((s) => <List.Item key={s}>{s}</List.Item>)}</List>
+      <Text size="xs" mt={4}><b>Rollback:</b> {p.rollback}</Text>
+      <Text size="xs" c="dimmed" mt={2}>{p.authorisation}</Text>
+    </Card>
+  );
+}
+
+interface OrgSummary {
+  unique_vulnerabilities: number;
+  affected_websites: number;
+  affected_installations: number;
+  findings: number;
+  confirmed: number;
+  potential: number;
+  needs_verification: number;
+  possible_duplicates: number;
+  known_exploited: number;
+  by_severity: Record<string, number>;
+  top_vulnerabilities: { id: string; cve: string | null; title: string; cvss_score: number | null; severity: string | null; known_exploited: boolean; websites: number; installations: { website: string; root: string; component: string; installed_version: string | null; fix_version: string | null; needs_verification: boolean }[] }[];
+  websites: { website_id: string; website: string; findings: number; vulnerabilities: number; installations: number; worst_cvss: number | null; needs_verification: number }[];
+}
+
+/** Organisation-wide vulnerabilities: each counted once, with every affected installation listed separately. */
+export function OrganisationVulnerabilities({ base }: { base: string }) {
+  const tid = useTenantId();
+  const q = useQuery({ queryKey: ["vuln-summary", tid], queryFn: () => api.get<OrgSummary>(`/tenants/${tid}/vulnerabilities/summary`), enabled: !!tid, retry: false });
+  const s = q.data;
+  if (!s || s.findings === 0) return null;
+  return (
+    <Section title="Vulnerabilities across your websites" description="Each vulnerability is counted once; every website and installation it affects is listed separately. Severity (how bad it is) and confidence (how sure the match is) are shown apart.">
+      <Group gap="lg" mb="sm">
+        <Text size="sm"><b>{s.unique_vulnerabilities}</b> unique vulnerabilities</Text>
+        <Text size="sm"><b>{s.affected_installations}</b> affected installations on <b>{s.affected_websites}</b> website{s.affected_websites === 1 ? "" : "s"}</Text>
+        <Text size="sm"><b>{s.confirmed}</b> confirmed · <b>{s.potential}</b> potential{s.needs_verification ? ` (${s.needs_verification} to verify)` : ""}</Text>
+        {s.known_exploited > 0 && <Badge color="threat">{s.known_exploited} actively exploited</Badge>}
+      </Group>
+      <Group gap="xs" mb="sm">
+        {["critical", "high", "medium", "low"].filter((k) => s.by_severity[k]).map((k) => (
+          <Group key={k} gap={4}><SeverityBadge severity={k} /><Text size="sm" fw={600}>{s.by_severity[k]}</Text></Group>
+        ))}
+      </Group>
+      <DataTable
+        rows={s.top_vulnerabilities.slice(0, 10)}
+        rowKey={(v) => v.id}
+        columns={[
+          { key: "v", header: "Vulnerability", render: (v) => <Box><Text size="sm">{v.title}</Text><Text size="xs" c="dimmed">{v.cve ?? v.id}{v.cvss_score != null ? ` · CVSS ${v.cvss_score.toFixed(1)}` : ""}{v.known_exploited ? " · actively exploited" : ""}</Text></Box> },
+          { key: "where", header: "Affected installations", render: (v) => <Stack gap={0}>{v.installations.map((i) => <Text key={`${i.website}${i.root}${i.component}`} size="xs">{i.website}{i.root ? ` /${i.root}` : ""} · {i.component} {i.installed_version ?? "?"}{i.fix_version ? ` → ${i.fix_version}` : ""}{i.needs_verification ? " (verify)" : ""}</Text>)}</Stack> },
+        ]}
+      />
+      <Text size="xs" c="dimmed" mt="xs">Per-website details: open a website from <Anchor href={`${base}/websites`} size="xs">Websites</Anchor> and its Software & vulnerabilities tab.</Text>
+    </Section>
   );
 }

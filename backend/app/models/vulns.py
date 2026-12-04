@@ -67,6 +67,9 @@ class ComponentRelease(UUIDPk, Base):
     closed_reason: Mapped[str | None] = mapped_column(String(200))
     closed_date: Mapped[str | None] = mapped_column(String(32))
     last_updated: Mapped[str | None] = mapped_column(String(64))
+    requires_wp: Mapped[str | None] = mapped_column(String(32))
+    tested_wp: Mapped[str | None] = mapped_column(String(32))
+    requires_php: Mapped[str | None] = mapped_column(String(32))
     detail: Mapped[str | None] = mapped_column(String(500))
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
@@ -113,6 +116,11 @@ class CveRecord(Base):
     kev_added: Mapped[str | None] = mapped_column(String(32))
     kev_due: Mapped[str | None] = mapped_column(String(32))
     kev_action: Mapped[str | None] = mapped_column(String(1000))
+    vector: Mapped[str | None] = mapped_column(String(200))
+    cwe: Mapped[str | None] = mapped_column(String(200))
+    # NVD affected ranges for WordPress components: [{"product", "edition", "start", "start_inclusive", "end", "end_inclusive"}]
+    cpe_ranges: Mapped[list] = mapped_column(JSONB, default=list, nullable=False, server_default=text("'[]'::jsonb"))
+    source: Mapped[str | None] = mapped_column(String(120))
     detail: Mapped[str | None] = mapped_column(String(500))
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
@@ -142,6 +150,8 @@ class VulnerabilityFinding(UUIDPk, Base):
     references: Mapped[list] = mapped_column(JSONB, default=list, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)  # open | remediated
     remediation_note: Mapped[str | None] = mapped_column(String(300))
+    # Reasons to verify before treating the finding as confirmed: [{"code", "detail", "blocking": bool}]
+    verification: Mapped[list] = mapped_column(JSONB, default=list, nullable=False, server_default=text("'[]'::jsonb"))
     first_detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     remediated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

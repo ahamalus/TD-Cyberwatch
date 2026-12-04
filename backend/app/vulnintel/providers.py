@@ -88,6 +88,9 @@ class ReleaseInfo:
     closed_date: str | None = None
     last_updated: str | None = None
     detail: str | None = None
+    requires_wp: str | None = None
+    tested_wp: str | None = None
+    requires_php: str | None = None
 
 
 class WordPressOrg:
@@ -121,7 +124,10 @@ class WordPressOrg:
         except ValueError:
             doc = None
         if isinstance(doc, dict) and _version(doc.get("version")) and not doc.get("error"):
-            return ReleaseInfo("ok", _version(doc.get("version")), last_updated=_text(doc.get("last_updated"), 64))
+            return ReleaseInfo("ok", _version(doc.get("version")), last_updated=_text(doc.get("last_updated"), 64),
+                               requires_wp=_version(doc.get("requires")) if doc.get("requires") else None,
+                               tested_wp=_version(doc.get("tested")) if doc.get("tested") else None,
+                               requires_php=_version(doc.get("requires_php")) if doc.get("requires_php") else None)
         if isinstance(doc, dict) and (doc.get("closed") or str(doc.get("error", "")).lower() == "closed"):
             return ReleaseInfo("closed", closed_reason=_text(doc.get("reason_text") or doc.get("reason"), 200),
                                closed_date=_text(doc.get("closed_date"), 32),
@@ -605,6 +611,10 @@ class CveInfo:
     kev_added: str | None = None
     kev_due: str | None = None
     kev_action: str | None = None
+    vector: str | None = None
+    cwe: str | None = None
+    cpe_ranges: list = field(default_factory=list)
+    source: str | None = None
 
 
 def parse_nvd(cve_id: str, doc: Any) -> CveInfo:
@@ -625,7 +635,17 @@ def parse_nvd(cve_id: str, doc: Any) -> CveInfo:
         if isinstance(data, dict) and isinstance(data.get("baseScore"), (int, float)):
             info.base_score = float(data["baseScore"])
             info.severity = _text(data.get("baseSeverity") or primary.get("baseSeverity"), 16)
+            info.vector = _text(data.get("vectorString"), 200)
             break
+    info.source = _text(cve.get("sourceIdentifier"), 120)
+    cwes = []
+    for w in cve.get("weaknesses") or []:
+        for d in (w.get("description") or []) if isinstance(w, dict) else []:
+            v = _text(d.get("value"), 40) if isinstance(d, dict) else None
+            if v and v.startswith("CWE-") and v not in cwes:
+                cwes.append(v)
+    info.cwe = ", ".join(cwes[:3]) or None
+    info.cpe_ranges = _nvd_ranges(cve)
     for d in cve.get("descriptions") or []:
         if isinstance(d, dict) and d.get("lang") == "en":
             info.description = _text(d.get("value"), 4000)
@@ -636,6 +656,32 @@ def parse_nvd(cve_id: str, doc: Any) -> CveInfo:
         info.kev_due = _text(cve.get("cisaActionDue"), 32)
         info.kev_action = _text(cve.get("cisaRequiredAction"), 1000)
     return info
+
+
+_CPE = re.compile(r"^cpe:2\.3:a:([^:]+):([^:]+):([^:]*):[^:]*:[^:]*:[^:]*:([^:]*):([^:]*):")
+
+
+def _nvd_ranges(cve: dict) -> list[dict]:
+    """NVD's affected ranges for WordPress components (``target_sw`` wordpress), e.g. File Manager free <= 7.2.1 and
+    Pro <= 8.3.4. Only "vulnerable" matches are kept; at most 20."""
+    out: list[dict] = []
+    for conf in cve.get("configurations") or []:
+        for node in (conf.get("nodes") or []) if isinstance(conf, dict) else []:
+            for m in (node.get("cpeMatch") or []) if isinstance(node, dict) else []:
+                if not isinstance(m, dict) or m.get("vulnerable") is False:
+                    continue
+                cm = _CPE.match(str(m.get("criteria") or ""))
+                if not cm or cm.group(5) not in ("wordpress", "*", "-"):
+                    continue
+                exact = _version(cm.group(3)) if cm.group(3) not in ("*", "-", "") else None
+                r = {"product": cm.group(2)[:80], "edition": (cm.group(4) if cm.group(4) not in ("*", "-") else None),
+                     "start": exact or _version(m.get("versionStartIncluding") or m.get("versionStartExcluding")),
+                     "start_inclusive": bool(exact) or "versionStartExcluding" not in m,
+                     "end": exact or _version(m.get("versionEndIncluding") or m.get("versionEndExcluding")),
+                     "end_inclusive": bool(exact) or "versionEndExcluding" not in m}
+                if r["start"] or r["end"]:
+                    out.append(r)
+    return out[:20]
 
 
 class Nvd:

@@ -118,6 +118,7 @@ class FakeWorld(FakeWordPressOrg):
         self.themes = {"twentytwentyfour": "1.3"}
         self.nvd_calls = 0
         self.wf_paths: list[str] = []
+        self.plugin_meta: dict[str, dict] = {}  # extra wordpress.org fields per plugin (requires, tested, ...)
         self.wf_status: list[int] = []  # statuses to answer first (e.g. [429, 503]) before the feed
         self.wf_retry_after: str | None = "1"  # Retry-After sent with those; None = none (as Wordfence does on 429)
 
@@ -149,7 +150,8 @@ class FakeWorld(FakeWordPressOrg):
                         "closed_date": "2025-03-01", "reason": "security-issue", "reason_text": "Security Issue"})
                 if slug in self.plugins:
                     return httpx.Response(200, json={"name": slug, "slug": slug, "version": self.plugins[slug],
-                                                     "last_updated": "2026-11-01 10:00pm GMT"})
+                                                     "last_updated": "2026-11-01 10:00pm GMT",
+                                                     **self.plugin_meta.get(slug, {})})
                 return httpx.Response(404, json={"error": "Plugin not found."})
             if path == "/themes/info/1.2/":
                 if slug in self.themes:

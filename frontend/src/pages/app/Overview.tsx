@@ -35,6 +35,7 @@ import { fmtDateTime, fmtRelative, humanize } from "../../components/format";
 import { HealthBadge, IncidentStatusBadge, ScanBadge, SeverityBadge, SubscriptionBadge } from "../../components/status";
 import { EmptyState, ErrorState, LoadingBlock, PageHeader, Section, StatCard } from "../../components/ui";
 import { FleetSecuritySection } from "./FleetSecurity";
+import { OrganisationVulnerabilities } from "./Vulnerabilities";
 
 export function OverviewPage() {
   const tid = useTenantId();
@@ -148,6 +149,7 @@ export function OverviewPage() {
       </SimpleGrid>
 
       {d?.security && d.websites.total > 0 && <Box mb="md"><FleetSecuritySection s={d.security} base={base} /></Box>}
+      {d && d.websites.total > 0 && <Box mb="md"><OrganisationVulnerabilities base={base} /></Box>}
 
       <Grid gutter="md">
         <Grid.Col span={{ base: 12, lg: 8 }}>

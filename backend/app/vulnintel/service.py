@@ -46,7 +46,7 @@ from app.models import (
 )
 from app.models import vulns as V
 from app.monitoring import vendor
-from app.vulnintel import versions
+from app.vulnintel import assessment, versions
 from app.vulnintel.providers import Nvd, ProviderError, Wordfence, WordPressOrg
 
 log = get_logger("vulnintel")
@@ -259,7 +259,9 @@ def refresh_releases(db: Session, components: set[tuple[str, str]], force: bool 
                 info = wp.component(ctype, slug)
                 values = {"status": info.status, "latest_version": info.latest_version,
                           "closed_reason": info.closed_reason, "closed_date": info.closed_date,
-                          "last_updated": info.last_updated, "detail": info.detail}
+                          "last_updated": info.last_updated, "detail": info.detail,
+                          "requires_wp": info.requires_wp, "tested_wp": info.tested_wp,
+                          "requires_php": info.requires_php}
             ok += 1
             consecutive = 0
         except ProviderError as exc:
@@ -312,7 +314,8 @@ def refresh_nvd(db: Session) -> dict[str, Any]:
             return {"state": "error", "looked_up": done, "detail": exc.message}
         values = {"status": info.status, "base_score": info.base_score, "severity": info.severity,
                   "description": info.description, "kev": info.kev, "kev_added": info.kev_added,
-                  "kev_due": info.kev_due, "kev_action": info.kev_action, "detail": None, "fetched_at": utcnow()}
+                  "kev_due": info.kev_due, "kev_action": info.kev_action, "vector": info.vector, "cwe": info.cwe,
+                  "cpe_ranges": info.cpe_ranges, "source": info.source, "detail": None, "fetched_at": utcnow()}
         stmt = pg_insert(CveRecord).values(cve_id=cve_id, **values)
         db.execute(stmt.on_conflict_do_update(index_elements=["cve_id"], set_=values))
         done += 1
@@ -362,6 +365,9 @@ def evaluate_website(db: Session, website: Website, fetch: bool = False) -> dict
     findings = {(f.product, f.root, f.slug, f.source, f.external_id): f for f in db.execute(
         select(VulnerabilityFinding).where(VulnerabilityFinding.website_id == website.id)).scalars()}
     installed = {_key(i): i for i in installs}
+    wanted_cves = {r.cve for recs in records.values() for r in recs if r.cve}
+    cves = {c.cve_id: c for c in db.execute(select(CveRecord).where(CveRecord.cve_id.in_(wanted_cves))).scalars()} \
+        if wanted_cves else {}
 
     # 1. Open or refresh a finding for every vulnerability that affects an installed component.
     seen: set[tuple] = set()
@@ -372,13 +378,17 @@ def evaluate_website(db: Session, website: Website, fetch: bool = False) -> dict
                 confidence = _match(inst.version, rec)
                 if confidence is None:
                     continue
+                cname = "WordPress" if inst.product == vendor.CORE else (inst.name or inst.slug)
+                flags = assessment.verify(rec, inst.version, cname, ckey[1], cves.get(rec.cve) if rec.cve else None)
+                if confidence == "confirmed" and any(x["blocking"] for x in flags):
+                    confidence = "potential"  # an ambiguous or inconsistent record is never "confirmed"
                 fkey = (*_key(inst), rec.source, rec.external_id)
                 seen.add(fkey)
                 f = findings.get(fkey)
                 values = {"title": rec.title, "cve": rec.cve, "cvss_score": rec.cvss_score,
                           "severity": rec.cvss_rating, "confidence": confidence, "installed_version": inst.version,
                           "patched_versions": rec.patched_versions, "references": rec.references,
-                          "last_seen_at": now}
+                          "verification": flags, "last_seen_at": now}
                 if f is None:
                     f = VulnerabilityFinding(id=uuid.uuid4(), tenant_id=website.tenant_id, website_id=website.id,
                                              product=inst.product, root=inst.root, slug=inst.slug, source=rec.source,
@@ -407,6 +417,8 @@ def evaluate_website(db: Session, website: Website, fetch: bool = False) -> dict
             note = "No longer listed as affecting this version by Wordfence."
         f.status, f.remediated_at, f.remediation_note = "remediated", now, note
 
+    assessment.mark_duplicates(list(findings.values()))
+
     # 3. Classify each component.
     recent = now - timedelta(days=REMEDIATED_DAYS)
     counts: dict[str, int] = defaultdict(int)
@@ -426,9 +438,11 @@ def evaluate_website(db: Session, website: Website, fetch: bool = False) -> dict
                 + (f"Update to {fix} or later." if fix else "No fixed version is published yet: consider removing "
                    "or replacing it."))
         elif open_f:
+            check = next((x["detail"] for f in open_f for x in (f.verification or []) if x.get("blocking")), None)
             cls, detail = V.POTENTIALLY_VULNERABLE, (
-                f"{len(open_f)} known vulnerabilit{'y' if len(open_f) == 1 else 'ies'} exist for {name}, but "
+                f"{len(open_f)} known vulnerabilit{'y' if len(open_f) == 1 else 'ies'} may affect {name}, but "
                 + ("its installed version could not be read" if not inst.version else
+                   f"the match needs verification: {check}" if check else
                    "the affected versions could not be compared") + ". Check the version and update it.")
         elif rel is not None and rel.status == "closed":
             cls, detail = V.UNSUPPORTED, (
@@ -612,6 +626,10 @@ def refresh_all(db: Session) -> dict[str, Any]:
     steps.append(("evaluate", lambda: _evaluate_all(db)))
     if s.vuln_intel_enabled:
         steps.append(("nvd", lambda: refresh_nvd(db)))
+    if s.vuln_intel_enabled:
+        # NVD data (affected ranges, scores) feeds the verification checks: re-evaluate once it changed.
+        steps.append(("evaluate_after_nvd", lambda: _evaluate_all(db) if (result.get("nvd") or {}).get("looked_up")
+                      else {"state": "skipped"}))
     for name, step in steps:
         try:
             result[name] = step()
@@ -646,6 +664,28 @@ def _evaluate_all(db: Session) -> dict[str, Any]:
 _ORDER = {c: i for i, c in enumerate(V.CLASSIFICATIONS)}
 
 
+def _compromise_signals(db: Session, website: Website) -> dict[str, list]:
+    """Signs of compromise CyberWatch holds for a website, for the exposure assessment (no new scanning)."""
+    import json as _json
+
+    from app.models import CodeAnalysis, Incident, PersistenceFinding
+
+    code = [(p, t) for p, t in db.execute(select(CodeAnalysis.path, CodeAnalysis.tier).where(
+        CodeAnalysis.website_id == website.id, CodeAnalysis.tier.in_(("confirmed", "likely", "suspicious")))).all()]
+    persistence = [(p, t, s) for p, t, s in db.execute(select(
+        PersistenceFinding.path, PersistenceFinding.title, PersistenceFinding.severity).where(
+        PersistenceFinding.website_id == website.id, PersistenceFinding.status == "open")).all()]
+    incidents = []
+    for inc in db.execute(select(Incident).where(
+            Incident.website_id == website.id, Incident.is_false_positive.is_(False),
+            Incident.status.in_(("new", "acknowledged", "investigating", "contained")),
+            Incident.category.in_(("malware", "suspected_compromise", "log_activity", "file_integrity")))
+            .limit(500)).scalars():
+        incidents.append((inc.reference, inc.title, inc.category,
+                          _json.dumps(inc.affected_resources, default=str)[:20000] + " " + (inc.summary or "")[:2000]))
+    return {"code": code, "persistence": persistence, "incidents": incidents}
+
+
 def website_report(db: Session, website: Website) -> dict[str, Any]:
     installs = db.execute(select(SoftwareInstall).where(SoftwareInstall.website_id == website.id)).scalars().all()
     findings = db.execute(select(VulnerabilityFinding).where(VulnerabilityFinding.website_id == website.id)
@@ -658,6 +698,27 @@ def website_report(db: Session, website: Website) -> dict[str, Any]:
         for rec in db.execute(select(VulnerabilityRecord).where(
                 VulnerabilityRecord.external_id.in_({f.external_id for f in findings}))).scalars():
             intel[(rec.source, rec.external_id, rec.component_type, rec.slug)] = rec
+    # Per component: its release data, the WordPress version at the same root, its open findings, a plan and the
+    # exposure-versus-compromise assessment; per finding: verification flags and the explanation.
+    keys = {(COMPONENT_TYPE.get(i.product, "plugin"), "wordpress" if i.product == vendor.CORE else i.slug) for i in installs}
+    releases = {(r.component_type, r.slug): r for r in db.execute(select(ComponentRelease)).scalars()
+                if (r.component_type, r.slug) in keys} if installs else {}
+    core_at = {i.root: i.version for i in installs if i.product == vendor.CORE}
+    open_orm: dict[tuple, list[VulnerabilityFinding]] = defaultdict(list)
+    for f in findings:
+        if f.status == "open":
+            open_orm[(f.product, f.root, f.slug)].append(f)
+    signals = _compromise_signals(db, website)
+    comp_info: dict[tuple, dict] = {}
+    for i in installs:
+        ctype = COMPONENT_TYPE.get(i.product, "plugin")
+        comp = {"type": ctype, "slug": "wordpress" if i.product == vendor.CORE else i.slug, "root": i.root,
+                "name": "WordPress" if i.product == vendor.CORE else (i.name or i.slug), "version": i.version}
+        mine = open_orm.get(_key(i), [])
+        plan = assessment.component_plan(comp, releases.get((ctype, comp["slug"])), mine, core_at.get(i.root))
+        comp_info[_key(i)] = {"comp": comp, "plan": plan,
+                              "exposure": assessment.exposure(comp, bool(mine), signals, website.last_scan_at)}
+
     by_comp: dict[tuple, list[dict]] = defaultdict(list)
     out_findings = []
     for f in findings:
@@ -665,6 +726,7 @@ def website_report(db: Session, website: Website) -> dict[str, Any]:
         rec = intel.get((f.source, f.external_id, COMPONENT_TYPE.get(f.product, "plugin"),
                          "wordpress" if f.product == vendor.CORE else f.slug))
         nvd_ok = nvd is not None and nvd.status == "ok"
+        info = comp_info.get((f.product, f.root, f.slug))
         item = {"id": str(f.id), "product": f.product, "root": f.root, "slug": f.slug, "source": f.source,
                 "external_id": f.external_id, "title": f.title, "cve": f.cve,
                 "cvss_score": f.cvss_score if f.cvss_score is not None else (nvd.base_score if nvd_ok else None),
@@ -678,14 +740,22 @@ def website_report(db: Session, website: Website) -> dict[str, Any]:
                 "known_exploited": bool(nvd_ok and nvd.kev), "kev_due": nvd.kev_due if nvd_ok else None,
                 "kev_action": nvd.kev_action if nvd_ok else None,
                 "nvd_description": nvd.description if nvd_ok else None,
+                "nvd_score": nvd.base_score if nvd_ok else None,
                 "description": rec.description if rec else None, "remediation": rec.remediation if rec else None,
-                "cwe": rec.cwe if rec else None, "cvss_vector": rec.cvss_vector if rec else None}
+                "cwe": rec.cwe if rec else None, "cvss_vector": rec.cvss_vector if rec else None,
+                "verification": list(f.verification or []),
+                "needs_verification": any(x.get("blocking") for x in (f.verification or [])),
+                "possible_duplicate": assessment.is_duplicate(f),
+                "explanation": assessment.explain(f, rec, nvd, info["comp"] if info else {"name": f.slug,
+                                                                                         "root": f.root},
+                                                  info["plan"] if info else None)}
         out_findings.append(item)
         by_comp[(f.product, f.root, f.slug)].append(item)
     components = []
     for i in sorted(installs, key=lambda i: (_ORDER.get(i.classification or "", 99), i.product != vendor.CORE,
                                              i.root, i.slug)):
         mine = by_comp.get(_key(i), [])
+        info = comp_info[_key(i)]
         components.append({
             "type": COMPONENT_TYPE.get(i.product, "plugin"), "product": i.product, "slug": i.slug,
             "name": "WordPress" if i.product == vendor.CORE else (i.name or i.slug), "root": i.root,
@@ -696,6 +766,9 @@ def website_report(db: Session, website: Website) -> dict[str, Any]:
                                                  "daily vulnerability refresh.",
             "vuln_info": i.vuln_info or "unavailable", "evaluated_at": i.evaluated_at,
             "open_findings": sum(1 for f in mine if f["status"] == "open"),
+            "needs_verification": sum(1 for f in mine if f["status"] == "open" and f["needs_verification"]),
+            "worst_cvss": max((f["cvss_score"] or 0 for f in mine if f["status"] == "open"), default=None) or None,
+            "plan": info["plan"], "exposure": info["exposure"],
             "checksum_status": i.checksum_status, "last_seen_at": i.last_seen_at})
     data_ok, reason = vulnerability_data(db)
     notes = [] if data_ok else [reason]
@@ -709,3 +782,70 @@ def website_report(db: Session, website: Website) -> dict[str, Any]:
     return {"components": components, "findings": out_findings, "summary": dict(summary),
             "vulnerability_data": "available" if data_ok else "unavailable", "notes": notes, "providers": statuses,
             "evaluated_at": max((i.evaluated_at for i in installs if i.evaluated_at), default=None)}
+
+
+# ---------------------------------------------------------------- organisation-wide summary
+
+
+_SEV_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1}
+
+
+def organisation_summary(db: Session, tenant_id: uuid.UUID) -> dict[str, Any]:
+    """Open vulnerabilities across all of an organisation's websites: each vulnerability counted once (unique), and
+    every affected installation listed separately (the same issue on two websites stays two findings)."""
+    rows = db.execute(select(VulnerabilityFinding, Website.name, Website.id).join(
+        Website, Website.id == VulnerabilityFinding.website_id).where(
+        VulnerabilityFinding.tenant_id == tenant_id, VulnerabilityFinding.status == "open")).all()
+    cves = {c.cve_id: c for c in db.execute(select(CveRecord).where(CveRecord.cve_id.in_(
+        {f.cve for f, _, _ in rows if f.cve}))).scalars()} if rows else {}
+    names = {(i.website_id, i.product, i.root, i.slug): (i.name or i.slug) for i in db.execute(
+        select(SoftwareInstall).where(SoftwareInstall.tenant_id == tenant_id)).scalars()}
+    vulns: dict[str, dict[str, Any]] = {}
+    sites: dict[uuid.UUID, dict[str, Any]] = {}
+    installs: set[tuple] = set()
+    counts = {"findings": 0, "confirmed": 0, "potential": 0, "needs_verification": 0, "possible_duplicates": 0}
+    for f, wname, wid in rows:
+        counts["findings"] += 1
+        counts["confirmed" if f.confidence == "confirmed" else "potential"] += 1
+        flagged = any(x.get("blocking") for x in (f.verification or []))
+        counts["needs_verification"] += int(flagged)
+        dup = assessment.is_duplicate(f)
+        counts["possible_duplicates"] += int(dup)
+        ikey = (wid, f.product, f.root, f.slug)
+        installs.add(ikey)
+        nvd = cves.get(f.cve) if f.cve else None
+        kev = bool(nvd is not None and nvd.status == "ok" and nvd.kev)
+        v = vulns.setdefault(f.external_id, {
+            "id": f.external_id, "cve": f.cve, "title": f.title, "cvss_score": f.cvss_score,
+            "severity": (f.severity or "").lower() or None, "known_exploited": kev, "installations": [],
+            "websites": set(), "duplicate_of_another": dup})
+        v["duplicate_of_another"] = v["duplicate_of_another"] and dup
+        v["installations"].append({
+            "website_id": str(wid), "website": wname, "root": f.root, "slug": f.slug,
+            "component": "WordPress" if f.product == vendor.CORE else names.get(ikey, f.slug),
+            "installed_version": f.installed_version, "confidence": f.confidence, "needs_verification": flagged,
+            "fix_version": versions.fix_for(f.installed_version, f.patched_versions)})
+        v["websites"].add(wid)
+        s = sites.setdefault(wid, {"website_id": str(wid), "website": wname, "findings": 0, "vulnerabilities": set(),
+                                   "installations": set(), "worst_cvss": None, "known_exploited": 0,
+                                   "needs_verification": 0})
+        s["findings"] += 1
+        s["vulnerabilities"].add(f.external_id)
+        s["installations"].add(ikey)
+        s["needs_verification"] += int(flagged)
+        s["known_exploited"] += int(kev)
+        if f.cvss_score is not None and (s["worst_cvss"] is None or f.cvss_score > s["worst_cvss"]):
+            s["worst_cvss"] = f.cvss_score
+    unique = [v for v in vulns.values() if not v["duplicate_of_another"]]
+    by_sev: dict[str, int] = defaultdict(int)
+    for v in unique:
+        by_sev[v["severity"] or "unknown"] += 1
+    top = sorted(unique, key=lambda v: (not v["known_exploited"], -(v["cvss_score"] or 0), -len(v["installations"])))
+    for v in vulns.values():
+        v["websites"] = len(v["websites"])
+    site_rows = sorted(({**s, "vulnerabilities": len(s["vulnerabilities"]), "installations": len(s["installations"])}
+                        for s in sites.values()), key=lambda s: -(s["worst_cvss"] or 0))
+    return {"unique_vulnerabilities": len(unique), "affected_websites": len(sites),
+            "affected_installations": len(installs), "by_severity": dict(by_sev),
+            "known_exploited": sum(1 for v in unique if v["known_exploited"]), **counts,
+            "top_vulnerabilities": top[:25], "websites": site_rows}

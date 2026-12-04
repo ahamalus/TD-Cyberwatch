@@ -90,11 +90,14 @@ export function InvestigationResultView({ inv, action }: { inv: any; action?: Re
               <Box key={`${sw.root}${sw.slug}`}>
                 <Group gap={6}>
                   <Text size="sm">{sw.name || sw.slug} {sw.version ?? "?"}{sw.root ? ` (${sw.root})` : ""}</Text>
-                  {sw.vulnerabilities.length > 0 ? <Badge size="xs" color="threat">{sw.vulnerabilities.length} known vulnerabilit{sw.vulnerabilities.length === 1 ? "y" : "ies"}</Badge>
+                  {(sw.vulnerability_count ?? sw.vulnerabilities.length) > 0 ? <Badge size="xs" color="threat">{sw.vulnerability_count ?? sw.vulnerabilities.length} known vulnerabilit{(sw.vulnerability_count ?? sw.vulnerabilities.length) === 1 ? "y" : "ies"}</Badge>
                     : sw.outdated ? <Badge size="xs" color="amber">Outdated: {sw.latest} available</Badge>
                     : sw.latest ? <Badge size="xs" color="secure" variant="light">Up to date</Badge> : <Badge size="xs" color="gray" variant="light">Latest unknown</Badge>}
+                  {sw.vulnerabilities.some((v: any) => v.needs_verification) && <Badge size="xs" color="amber" variant="light">{sw.vulnerabilities.filter((v: any) => v.needs_verification).length} to verify</Badge>}
+                  {sw.recommended_version && sw.vulnerabilities.length > 0 && <Text size="xs" c="dimmed">update to {sw.recommended_version}</Text>}
                 </Group>
-                {sw.vulnerabilities.slice(0, 3).map((v: any) => <Text key={v.id} size="xs" c="dimmed">{v.cve ?? v.id} · CVSS {v.cvss ?? "?"} · {v.title}{v.patched_versions?.length ? ` (fixed in ${v.patched_versions.join(", ")})` : ""}</Text>)}
+                {sw.vulnerabilities.slice(0, 3).map((v: any) => <Text key={v.id} size="xs" c="dimmed">{v.cve ?? v.id} · CVSS {v.cvss ?? "?"} · {v.title}{v.fix_version ? ` (fixed in ${v.fix_version} for this version)` : v.fix_version === null && v.patched_versions?.length === 0 ? " (no fix published)" : v.patched_versions?.length ? ` (fixed in ${v.patched_versions.slice(0, 3).join(", ")})` : ""}{v.needs_verification ? " · needs verification" : ""}{v.possible_duplicate ? " · possible duplicate" : ""}</Text>)}
+                {sw.vulnerabilities.length > 3 && <Text size="xs" c="dimmed">Showing the 3 most serious of {sw.vulnerabilities.length}; all are on the website's Software & vulnerabilities tab.</Text>}
               </Box>
             ))}
           </Stack>

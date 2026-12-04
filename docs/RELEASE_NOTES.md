@@ -4,6 +4,33 @@ How to update: `sudo bash /opt/cyberwatch/deploy/scripts/update.sh` (backup, pul
 see DEPLOYMENT.md section 6). Roll back with `--rollback` (refused across database migrations: restore the backup
 taken by the update instead).
 
+## Vulnerability accuracy, explanations, remediation plans (Phase A) - 2026-12-04
+
+**Database migration 0020** (adds columns only; run automatically). No change is made to any website.
+
+- **Accuracy:** a match is no longer "confirmed" when the intelligence is ambiguous. It becomes *potential* with the
+  reason to verify when: the advisory names a different edition (e.g. the free Elementor plugin listed against
+  Elementor Pro); a published fix lies inside the advisory's own affected range (editions or branches mixed, e.g.
+  WP File Manager free <= 7.2.1 and Pro <= 8.3.4); or NVD's affected versions exclude the installed version.
+  Disagreements on severity (Kirki: Wordfence 9.8, NVD 6.5) or on authentication are shown as notes. Advisories that
+  describe the same weakness with the same fix are flagged as possible duplicates and counted once.
+- **Fix versions follow the installed branch** everywhere (WordPress 6.8.2 -> 6.8.13, not 4.7.40).
+- **Explanations:** every finding has a 10-point technical explanation (what, how, who, login needed, consequences,
+  known exploitation, affected component, fixed version, safest remediation, verification) and an executive summary,
+  built only from Wordfence, NVD and CISA data; anything a source does not state says so.
+- **Remediation plans per component:** recommended and required version, wordpress.org compatibility (WordPress and
+  PHP), maintained / closed / possibly abandoned / vendor, method (wordpress.org, vendor manual, WordPress core
+  manual), backup, steps and rollback. Nothing is changed automatically.
+- **Exposed versus compromised:** per component, whether signs of compromise exist in its files, persistence checks
+  or incidents, separately from the vulnerability itself, with what is not checked yet.
+- **Organisation-wide view** (Overview): unique vulnerabilities, affected installations and websites, severity and
+  confidence apart, known exploited.
+- **Investigation report fix:** the "WordPress and plugins" section counted at most 10 vulnerabilities per component
+  ("10 known vulnerabilities") and listed every branch's fix; it now shows the true count, "the 3 most serious of N"
+  and the fix for the installed version.
+- NVD lookups now also store the CVSS vector, CWE and affected ranges; the daily refresh re-evaluates websites after
+  them. wordpress.org lookups store the required WordPress/PHP and tested-up-to versions.
+
 ## update.sh: works when run as root on the app account's checkout - 2026-12-03
 
 - `update.sh` stopped with "/opt/cyberwatch is not a git checkout" on production: its first check ran git as root,

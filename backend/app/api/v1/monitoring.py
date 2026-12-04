@@ -248,6 +248,15 @@ def threats(
     return website_report(db, _website(db, ctx, website_id))
 
 
+@router.get("/vulnerabilities/summary")
+def vulnerabilities_summary(ctx: TenantContext = Depends(require(P.INVENTORY_READ)),
+                            db: Session = Depends(get_db)) -> dict:
+    """Open vulnerabilities across the organisation: each counted once, every affected installation listed."""
+    from app.vulnintel.service import organisation_summary
+
+    return organisation_summary(db, ctx.tenant_id)
+
+
 @router.get("/websites/{website_id}/vulnerabilities")
 def vulnerabilities(
     website_id: uuid.UUID,
