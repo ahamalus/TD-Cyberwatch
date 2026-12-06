@@ -15,6 +15,7 @@ import { fmtDateTime, fmtMoney, fmtRelative, humanize } from "../../components/f
 import { SeverityBadge, SlaBadge, TicketStatusBadge } from "../../components/status";
 import { DataTable, EmptyState, ErrorState, KeyValue, LoadingBlock, PageHeader, Section } from "../../components/ui";
 import { InvestigationResultView } from "../../components/investigation";
+import { RemediationOperationsSection } from "./RemediationOperations";
 import { RemediationPlanSection } from "./RemediationPlan";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -270,6 +271,7 @@ export function DeskTicketPage() {
             </Section>
             {d.is_service_request && <InvestigationSection d={d} onReport={() => q.refetch()} />}
             {d.is_service_request && <RemediationPlanSection ticketId={d.id} />}
+            {d.is_service_request && <RemediationOperationsSection ticketId={d.id} />}
             {d.is_service_request && <FixFilesSection ticketId={d.id} />}
             {d.is_service_request && (
               <Section title="Report for the customer" description="Shown on the customer's request page. Required before resolving a service request.">

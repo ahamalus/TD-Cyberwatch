@@ -28,6 +28,7 @@ import {
   IconReportAnalytics,
   IconServer,
   IconSettings,
+  IconShieldCheck,
   IconStack2,
   IconUsersGroup,
   IconWorld,
@@ -58,6 +59,7 @@ const { IncidentDetailPage, IncidentsPage } = lazyModule<typeof import("./pages/
 const { CaseDetailPage, InvestigationCentrePage } = lazyModule<typeof import("./pages/app/Investigations")>(() => import("./pages/app/Investigations"));
 const { NotificationsPage } = lazyModule<typeof import("./pages/app/Notifications")>(() => import("./pages/app/Notifications"));
 const { OverviewPage } = lazyModule<typeof import("./pages/app/Overview")>(() => import("./pages/app/Overview"));
+const { RemediationApprovalsPage, RemediationOperationPage } = lazyModule<typeof import("./pages/app/Remediation")>(() => import("./pages/app/Remediation"));
 const { AccountSecurity, SettingsPage } = lazyModule<typeof import("./pages/app/Settings")>(() => import("./pages/app/Settings"));
 const { NewWebsitePage, WebsiteDetailPage, WebsitesPage } = lazyModule<typeof import("./pages/app/Websites")>(() => import("./pages/app/Websites"));
 const { WebsiteProfilePage } = lazyModule<typeof import("./pages/app/Profile")>(() => import("./pages/app/Profile"));
@@ -110,6 +112,7 @@ function CustomerLayout() {
       items: [
         { label: "Incidents", to: `${base}/incidents`, icon: IconAlertTriangle, visible: can("incidents:read") },
         { label: "Investigations", to: `${base}/investigations`, icon: IconZoomScan, visible: can("incidents:read") },
+        { label: "Remediation approvals", to: `${base}/remediation`, icon: IconShieldCheck, visible: can("remediation:read") },
         { label: "Notifications", to: `${base}/notifications`, icon: IconBell, visible: can("notifications:read") },
         { label: "Reports", to: `${base}/reports`, icon: IconReportAnalytics, visible: can("reports:read") },
       ],
@@ -311,6 +314,8 @@ export function App() {
         <Route path="incidents/:incidentId" element={<IncidentDetailPage />} />
         <Route path="investigations" element={<InvestigationCentrePage />} />
         <Route path="investigations/cases/:caseId" element={<CaseDetailPage />} />
+        <Route path="remediation" element={<RemediationApprovalsPage />} />
+        <Route path="remediation/:opId" element={<RemediationOperationPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="billing" element={<BillingPage />} />

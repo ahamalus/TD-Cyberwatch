@@ -98,6 +98,15 @@ class Settings(BaseSettings):
     # Official file sources for remediation (raw files from the release tags; always checksum-verified).
     wordpress_core_svn_base: str = "https://core.svn.wordpress.org"
     wordpress_plugins_svn_base: str = "https://plugins.svn.wordpress.org"
+    # Controlled remediation (services/remediation_ops.py). Backup evidence older than this does not authorise a
+    # destructive change; an approval lapses after the TTL and must be given again.
+    remediation_backup_max_age_hours: int = 48
+    remediation_approval_ttl_hours: int = 168
+    # Package and archive limits for component updates and rollback archives.
+    remediation_max_package_bytes: int = 64 * 1024 * 1024
+    remediation_max_unpacked_bytes: int = 256 * 1024 * 1024
+    remediation_max_files: int = 10000
+    remediation_max_archive_bytes: int = 256 * 1024 * 1024
     # Vulnerability intelligence (app/vulnintel): daily refresh of the sources below and classification of every
     # detected component. Off: no outbound calls; components are classified from cached data only.
     vuln_intel_enabled: bool = True

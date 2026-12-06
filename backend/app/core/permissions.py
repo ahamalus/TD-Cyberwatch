@@ -47,6 +47,9 @@ class P:
     SUPPORT_MANAGE = "support:manage"
     AUDIT_READ = "audit:read"
     MANAGED_SERVICE_APPROVE = "managed_service:approve"
+    # Controlled remediation: see proposed/executed changes; approve or reject them (never grantable to staff).
+    REMEDIATION_READ = "remediation:read"
+    REMEDIATION_APPROVE = "remediation:approve"
 
     # Platform-scoped permissions
     PLATFORM_OVERVIEW = "platform:overview"
@@ -91,6 +94,7 @@ _TENANT_READ_ALL = {
     P.NOTIFICATIONS_READ,
     P.REPORTS_READ,
     P.SUPPORT_READ,
+    P.REMEDIATION_READ,
 }
 
 TENANT_ROLES: list[RoleDef] = [
@@ -117,6 +121,7 @@ TENANT_ROLES: list[RoleDef] = [
                 P.SUPPORT_MANAGE,
                 P.AUDIT_READ,
                 P.MANAGED_SERVICE_APPROVE,
+                P.REMEDIATION_APPROVE,
             }
         ),
     ),
@@ -140,6 +145,7 @@ TENANT_ROLES: list[RoleDef] = [
                 P.BILLING_READ,
                 P.SUPPORT_MANAGE,
                 P.AUDIT_READ,
+                P.REMEDIATION_APPROVE,
             }
         ),
     ),
@@ -158,6 +164,7 @@ TENANT_ROLES: list[RoleDef] = [
                 P.REPORTS_GENERATE,
                 P.SUPPORT_MANAGE,
                 P.AUDIT_READ,
+                P.REMEDIATION_APPROVE,
             }
         ),
     ),

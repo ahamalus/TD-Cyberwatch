@@ -4,6 +4,51 @@ How to update: `sudo bash /opt/cyberwatch/deploy/scripts/update.sh` (backup, pul
 see DEPLOYMENT.md section 6). Roll back with `--rollback` (refused across database migrations: restore the backup
 taken by the update instead).
 
+## Controlled Remediation Engine (Phase B) - 2026-12-06
+
+**Database migration 0021** (two new tenant tables with forced row-level security: `backup_verifications`,
+`remediation_operations`; run automatically). **New settings** (optional, defaults shown):
+`CW_REMEDIATION_BACKUP_MAX_AGE_HOURS=48`, `CW_REMEDIATION_APPROVAL_TTL_HOURS=168`, package/archive limits
+(`CW_REMEDIATION_MAX_PACKAGE_BYTES`, `..._MAX_UNPACKED_BYTES`, `..._MAX_FILES`, `..._MAX_ARCHIVE_BYTES`). **New
+permissions** `remediation:read` (every tenant role that reads) and `remediation:approve` (owner, admin, security
+lead; never grantable to staff), seeded at start-up. Nothing is changed on any website by this update.
+
+- **Remediation Approval Centre** (customer menu: Respond > Remediation approvals): every change Trust Data proposes,
+  with organisation, website, finding, severity and confidence, component, files, target version, expected outcome,
+  risks, pre-checks/compatibility, backup evidence, rollback plan, requester and status. Approve (both
+  acknowledgements; the website name typed for high-risk changes; "PERMANENTLY DELETE" for purges), reject or ask
+  for information (reason required), cancel, roll back, confirm a database upgrade, export the history (CSV).
+- **Approval binding:** an approval covers one exact change (SHA-256 fingerprint of what it depends on: installed
+  version, file fingerprints, target, package source). If the website changes before execution, the approval is
+  withdrawn and the updated proposal needs approving again. Approvals expire after 7 days. The proposer can never
+  approve; the approver can never execute; staff can never approve.
+- **Backup evidence (Option C):** cPanel `Backup::list_backups` (levels: exists, metadata verified; CyberWatch never
+  claims integrity or restore tests it cannot perform) and owner confirmation (recorded as self-attested). A change
+  that needs a backup cannot be approved without recent sufficient evidence; there is no override.
+- **Plugin and theme updates from wordpress.org only:** URL built from the validated slug and version; the zip is
+  checked in memory (single top folder, no traversal/absolute paths/links, size, file-count and compression-ratio
+  limits); every plugin file must match wordpress.org's published checksums and the file set must be exact; the
+  header must state the target version and its "Requires at least" is checked against the site. The current folder
+  is archived (AES-GCM, in CyberWatch storage), the new one is staged outside the web root when the login reaches one
+  (else in `wp-content/upgrade`, as WordPress does), read back, then swapped by rename; site-specific non-PHP files
+  are kept, extra PHP files are reported and not carried over. Database upgrades are detected (schema-version
+  markers): the status becomes "FILES INSTALLED – AWAITING WORDPRESS DATABASE UPGRADE" until the customer confirms.
+  Premium plugins (e.g. Elementor Pro) stay guided manual updates.
+- **Disable / remove / quarantine / purge:** disabling or removing moves the folder outside the web root (or, where
+  impossible, renames it to a hidden folder WordPress ignores / removes it with the encrypted archive kept); the
+  plugin's database tables are never touched. Multiple-file and folder quarantine (folders that are WordPress
+  itself are refused). Permanent deletion is its own critical operation.
+- **Rollback:** automatic when a step fails after files changed, and on request; the restored state is checked file
+  by file against the archived fingerprints. A failed rollback is flagged with recovery steps.
+- **Verification after the next scan:** Successfully Resolved, Partially Resolved, Files Installed – Awaiting
+  Database Upgrade, Still Vulnerable, Threat Reappeared (also detected for 30 days after removal), Verification
+  Failed (including a website that stops responding), Rollback Completed, Rollback Failed.
+- **Audit:** every transition is in the hash-chained audit trail with the change fingerprint; no credentials.
+- Staff: request page > **Controlled changes** (propose updates from the vulnerable-component list, other changes,
+  execute approved changes, roll back, check cPanel backups); Remediation Centre lists every operation.
+- WordPress core with database upgrades, administrator accounts, cron jobs and database injections remain guided
+  manual work.
+
 ## Vulnerability accuracy, explanations, remediation plans (Phase A) - 2026-12-04
 
 **Database migration 0020** (adds columns only; run automatically). No change is made to any website.

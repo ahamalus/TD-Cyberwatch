@@ -41,6 +41,18 @@ moves a file outside the web root only into a real `.cyberwatch-quarantine` fold
 which could point back into the website), renamed `*.quarantined` and read-only; otherwise it removes the file.
 Remediation plans run the same single-action safeguards step by step.
 
+### Controlled remediation operations (Phase B)
+
+Updates, disable/remove, multi-file and folder quarantine and purges are `remediation_operations` (forced RLS). A
+proposal is bound by the SHA-256 of what it depends on; the customer's approval (`remediation:approve`, never
+grantable, never the proposer) covers only that fingerprint, expires, and requires recent backup evidence (no
+override); execution re-derives the fingerprint and withdraws the approval on any material change. Only predefined
+handlers run (no shell, no SQL). Packages come only from `downloads.wordpress.org` (URL built from a validated slug
+and version, no redirects), are unpacked in memory with traversal/link/size/ratio checks and, for plugins, verified
+file by file against published checksums. Original states are archived with AES-GCM (associated data bound to the
+tenant and operation). Concurrency: row lock (`FOR UPDATE NOWAIT`) and a unique index allowing one active
+operation per target; proposals accept an idempotency key. CSV exports neutralise spreadsheet formulas.
+
 ## Integration keys
 
 Provider keys (SMTP, WhatsApp, Paystack, Wordfence, NVD, Telegram) can be managed by platform admins only

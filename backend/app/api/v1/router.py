@@ -11,6 +11,7 @@ from app.api.v1 import (
     monitoring,
     notifications,
     platform,
+    remediation,
     tenants,
     websites,
 )
@@ -32,3 +33,5 @@ api_router.include_router(commerce.router)
 api_router.include_router(commerce.public_router)
 api_router.include_router(platform.admin)
 api_router.include_router(platform.ops)
+api_router.include_router(remediation.router)
+api_router.include_router(remediation.ops)

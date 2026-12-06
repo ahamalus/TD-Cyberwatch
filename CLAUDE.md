@@ -45,7 +45,9 @@ Phase 3, code risk/tiers/persistence in `backend/app/analysis`, and Phase 4, exp
 `backend/app/services/investigation_centre.py`, Phase 7, dashboard/profile in `backend/app/security/profile.py`, Phase 8, explained alerts/Telegram/posture
 report (`backend/app/services/telegram.py`, `notifications.route_event`, `reports._posture`), Phase 9, hardening
 (`tests/test_hardening.py`), and Phase 10, release tooling (`deploy/scripts/update.sh`, `docs/RELEASE_NOTES.md`), are
-done: the programme is complete; remaining items are blocked on access, see the plan). New tenant tables need forced RLS (the guard test enforces it). When changing the code analyser, re-run
+done: the programme is complete; remaining items are blocked on access, see the plan). Controlled remediation
+(Phase B: approvals, backup evidence, wordpress.org updates, disable/remove/quarantine/purge, rollback, verification) lives in
+`backend/app/services/{remediation_ops,remediation_packages,backups}.py` and `api/v1/remediation.py`; never test it against a live site. New tenant tables need forced RLS (the guard test enforces it). When changing the code analyser, re-run
 it over real WordPress core and popular plugins (clone from GitHub; wordpress.org downloads are blocked in the
 sandbox) and keep genuine code below High. Verified facts: NVD CVE API 2.0
 (`https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=...`; fields `cve.metrics.cvssMetricV31[].cvssData.baseScore/

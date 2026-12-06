@@ -885,6 +885,9 @@ def run_file_scan(
     from app.services.remediation_plans import verify_after_scan_safely
 
     verify_after_scan_safely(db, website, snapshot)  # remediation plans waiting for this scan
+    from app.services.remediation_ops import verify_after_scan_safely as verify_operations
+
+    verify_operations(db, website)  # controlled remediation operations waiting for this scan
     db.commit()
     return FileScanOutcome(
         snapshot.id,

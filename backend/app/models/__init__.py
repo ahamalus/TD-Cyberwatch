@@ -29,7 +29,7 @@ from app.models.identity import (
 from app.models.incidents import Incident, IncidentEvent, IncidentEvidence, SuppressionRule
 from app.models.misc import AuditEvent, Investigation, PlatformSetting, Report, SupportTicket, TicketMessage
 from app.models.notifications import AlertPolicy, AlertRecipient, Notification
-from app.models.plans import RemediationPlan, RemediationPlanStep
+from app.models.plans import BackupVerification, RemediationOperation, RemediationPlan, RemediationPlanStep
 from app.models.scans import (
     AvailabilityCheck,
     FileChange,
@@ -120,6 +120,8 @@ __all__ = [
     "LogCursor",
     "RemediationAction",
     "RemediationCredential",
+    "BackupVerification",
+    "RemediationOperation",
     "RemediationPlan",
     "RemediationPlanStep",
     "RuleSelftest",

@@ -389,6 +389,26 @@ request page) puts the original back, but only if the file was not changed again
 Not automated yet (do by hand, record in the report): database cleanup (injected posts/options, rogue admin
 users), password and WordPress key rotation, custom theme files, and anything on non-WordPress sites.
 
+### Controlled changes (updates, disable, remove, quarantine)
+
+On a service request, **Controlled changes** lists vulnerable plugins/themes with the suggested version, and lets
+the assigned engineer propose: a wordpress.org plugin or theme update, disabling or removing a plugin/theme,
+quarantining files or a folder, or permanently deleting earlier quarantined items. Same preconditions as Fix files
+(remediation access, open authorised request, assigned engineer with an active grant), plus:
+1. The customer (owner, admin or security lead) approves **that exact change** in Remediation approvals, after
+   recent backup evidence is on file: **Check cPanel backups** (cPanel API connections) or the owner's own
+   confirmation. High-risk changes need the website name typed; purges need "PERMANENTLY DELETE".
+2. **Execute** runs only if the website still matches what was approved; otherwise the approval is withdrawn and the
+   customer must approve the updated proposal. Each step is shown on the change page as it happens.
+3. If a step fails after files changed, the change is rolled back automatically and verified. "FILES INSTALLED –
+   AWAITING WORDPRESS DATABASE UPGRADE" means the customer must run the database update in WordPress admin and
+   confirm it; CyberWatch never touches databases.
+4. The next scan verifies the result (version, vulnerabilities, removed items absent, website responding).
+   **Roll back** (engineer or customer) restores the archived state and checks every file.
+
+Premium plugins (not on wordpress.org) are never downloaded from anywhere else: update them manually from the
+vendor account. If a rollback fails, the change page lists recovery steps; restore from the site's own backup.
+
 ## Investigating a website that keeps failing availability checks
 ```
 sudo -u cyberwatch docker compose exec api python -m app.cli availability-report example.com 3

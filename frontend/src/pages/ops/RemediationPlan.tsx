@@ -12,6 +12,7 @@ import { api, errorMessage } from "../../api/client";
 import { fmtDateTime, fmtRelative } from "../../components/format";
 import { type Plan, type PlanStep, PlanResult, PlanStatus, StepStatus, Verification } from "../../components/plan";
 import { DataTable, EmptyState, PageHeader, Section } from "../../components/ui";
+import { OperationsCentreTable } from "./RemediationOperations";
 
 const onError = (e: unknown) => notifications.show({ color: "threat", title: "Action failed", message: errorMessage(e) });
 
@@ -145,6 +146,7 @@ export function RemediationCentrePage() {
           ]}
         />
       </Card>
+      <Box mt="md"><OperationsCentreTable /></Box>
     </>
   );
 }
