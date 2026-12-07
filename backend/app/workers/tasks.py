@@ -82,6 +82,11 @@ def schedule_due() -> dict:
 @celery_app.task(name="cw.recover_stale_jobs")
 def recover_stale_jobs() -> dict:
     stats = jobs.recover_stale_jobs()
+    from app.services import remediation_ops
+
+    with platform_session() as s:
+        stats["remediation_interrupted"] = remediation_ops.recover_interrupted(s)
+        s.commit()
     _record_scheduler("recover_stale_jobs", stats)
     return stats
 

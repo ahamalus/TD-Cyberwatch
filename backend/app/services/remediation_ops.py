@@ -86,8 +86,12 @@ STATUS_LABELS = {
     "pending_approval": "Awaiting approval", "info_requested": "More information requested",
     "approved": "Approved", "rejected": "Rejected", "cancelled": "Cancelled", "expired": "Approval expired",
     "executing": "Executing", "verifying": "Awaiting verification scan", "failed": "Failed (nothing changed)",
-    "rolling_back": "Rolling back", **OUTCOMES,
+    "rolling_back": "Rolling back", "interrupted": "Interrupted (needs attention)", **OUTCOMES,
 }
+ATTENTION = ("partially_resolved", "still_vulnerable", "threat_reappeared", "verification_failed", "rollback_failed",
+             "failed", "interrupted")
+STALE_AFTER = timedelta(minutes=30)
+ARCHIVE_DAYS = 90
 # Folders that are never quarantined as a whole: they are the site itself.
 PROTECTED_FOLDERS = ("", ".", "wp-admin", "wp-includes", "wp-content", "wp-content/plugins", "wp-content/themes",
                      "wp-content/uploads", "wp-content/mu-plugins")
@@ -107,6 +111,40 @@ def probe_availability(url: str) -> tuple[str, str]:
 
     r = check_availability(url)
     return r.outcome, (f"HTTP {r.http_status}" if r.http_status else (r.error_message or r.outcome))
+
+
+def probe_absent(url: str) -> tuple[bool, str]:
+    """Is a removed file really gone from the web? One GET, no redirects followed; anything but a 2xx counts."""
+    from app.core.http import pinned_request
+
+    try:
+        r = pinned_request("GET", url, allowed_ports=[80, 443], timeout=15.0, max_redirects=0, max_body_bytes=4096)
+    except Exception as exc:  # noqa: BLE001
+        return True, f"not reachable ({type(exc).__name__})"
+    return not (200 <= r.status_code < 300), f"HTTP {r.status_code}"
+
+
+# ---------------------------------------------------------------- notifications
+
+
+def approver_emails(db: Session, tenant_id: uuid.UUID) -> list[str]:
+    from app.models import TenantMembership
+
+    return list(db.execute(select(User.email).join(TenantMembership, TenantMembership.user_id == User.id).where(
+        TenantMembership.tenant_id == tenant_id, TenantMembership.role_key.in_(("owner", "admin", "security_lead")),
+        TenantMembership.status == "active", User.is_active.is_(True))).scalars())
+
+
+def notify(db: Session, op: RemediationOperation, key: str, subject: str, body: str) -> None:
+    """Email the organisation's approvers (owners, administrators, security leads) about this change."""
+    from app.services.notifications import queue_simple
+
+    link = f"{get_settings().public_base_url.rstrip('/')}/app/{op.tenant_id}/remediation/{op.id}"
+    host = ((op.proposal or {}).get("website") or {}).get("hostname", "")
+    for r in sorted(set(approver_emails(db, op.tenant_id))):
+        queue_simple(db, tenant_id=op.tenant_id, channel="email", recipient=r, category="support",
+                     subject=f"[{op.reference}] {subject} - {host}"[:250], body=f"{body}\n\n{link}",
+                     idempotency_key=f"remediation:{op.id}:{key}:{r}")
 
 
 # ---------------------------------------------------------------- helpers
@@ -429,6 +467,8 @@ def propose(db: Session, *, website: Website, ticket: SupportTicket, kind: str, 
         db.rollback()
         raise OperationError("This request was already submitted.", "duplicate") from exc
     _audit(db, op, "proposed", actor)
+    notify(db, op, "proposed", "Approval needed", f"Trust Data proposes: {op.proposal['expected_outcome']} "
+           "Nothing is changed until an owner, administrator or security lead approves this exact change.")
     return op
 
 
@@ -797,10 +837,13 @@ def execute(db: Session, op_id: uuid.UUID, *, user_id: uuid.UUID, actor: AuditAc
         op.completed_at = _now()
         _audit(db, op, "failed" if op.status == "failed" else op.status, actor, outcome="failure",
                error=(op.status_detail or "")[:300])
+        notify(db, op, f"exec-{op.status}", STATUS_LABELS.get(op.status, op.status), op.status_detail or "")
         db.commit()
         return op
     op.completed_at = _now()
     _audit(db, op, "executed", actor, db_upgrade=op.db_upgrade)
+    if op.status == "awaiting_db_upgrade":
+        notify(db, op, "db_upgrade", "Database upgrade needed", op.status_detail or DB_UPGRADE_STATUS)
     if op.kind != "purge":
         _rescan(db, website, user_id)
     db.commit()
@@ -1033,9 +1076,11 @@ def can_roll_back(op: RemediationOperation) -> tuple[bool, str]:
     if (op.rollback or {}).get("purged"):
         return False, "The quarantined items were permanently deleted."
     if op.status not in ("verifying", "awaiting_db_upgrade", "resolved", "partially_resolved", "still_vulnerable",
-                         "threat_reappeared", "verification_failed", "rollback_failed"):
+                         "threat_reappeared", "verification_failed", "rollback_failed", "interrupted"):
         return False, "Nothing has been changed that can be rolled back."
     if not op.archive_key:
+        if (op.rollback or {}).get("archive_expired"):
+            return False, f"The encrypted copy of the original was deleted after {ARCHIVE_DAYS} days."
         return False, "No archive of the original state is available."
     return True, ""
 
@@ -1062,6 +1107,8 @@ def rollback(db: Session, op_id: uuid.UUID, *, user_id: uuid.UUID, actor: AuditA
             _rollback_failed(op, website, getattr(exc, "message", None) or f"{type(exc).__name__}: {exc}"[:300])
     _audit(db, op, "rolled_back" if op.status == "rolled_back" else "rollback_failed", actor,
            outcome="success" if op.status == "rolled_back" else "failure")
+    if op.status == "rollback_failed":
+        notify(db, op, "rollback_failed", "Rollback failed: urgent attention", op.status_detail or "")
     _rescan(db, website, user_id)
     db.commit()
     dispatch_pending(db)
@@ -1069,6 +1116,9 @@ def rollback(db: Session, op_id: uuid.UUID, *, user_id: uuid.UUID, actor: AuditA
 
 
 def _rollback_failed(op: RemediationOperation, website: Website, msg: str) -> None:
+    done = (op.rollback or {}).get("restored") or []
+    if done:
+        msg = f"{msg} Partial rollback: {len(done)} item(s) were restored ({', '.join(done[:5])}); the rest were not."
     op.status, op.status_detail = "rollback_failed", f"Rollback failed: {msg}"
     op.rollback = {**(op.rollback or {}), "ok": False, "error": msg, "at": _now().isoformat(),
                    "recovery_steps": [
@@ -1105,6 +1155,8 @@ def _rollback_with(db: Session, op: RemediationOperation, website: Website, w: W
             detail = f"{folder} restored to {before.get('version')}; {len(restored)} files verified."
         elif op.kind == "file_quarantine":
             archive = _unarchive(op)
+            restored: list[str] = []
+            op.rollback = {**(op.rollback or {}), "restored": restored}
             for m in (op.after_state or {}).get("moves", []):
                 path = m["path"]
                 if w.exists(path):
@@ -1114,6 +1166,8 @@ def _rollback_with(db: Session, op: RemediationOperation, website: Website, w: W
                 w.write_atomic(path, body, mode & 0o777)
                 if m.get("location") and _lstat(w, m["location"]) is not None:
                     w.sftp.remove(m["location"])
+                restored.append(path)
+                op.rollback = {**op.rollback, "restored": list(restored)}
             for path, sha in before.get("manifest", {}).items():
                 if hashlib.sha256(w.read(path)).hexdigest() != sha:
                     raise RemediationError(f"{path} does not match its archived fingerprint.", "verify_failed")
@@ -1139,7 +1193,8 @@ def _rollback_with(db: Session, op: RemediationOperation, website: Website, w: W
         _rollback_failed(op, website, getattr(exc, "message", None) or f"{type(exc).__name__}: {exc}"[:300])
         return
     op.status, op.status_detail = "rolled_back", detail
-    op.rollback = {**(op.rollback or {}), "ok": True, "at": _now().isoformat(), "detail": detail}
+    op.rollback = {**(op.rollback or {}), "ok": True, "at": _now().isoformat(), "detail": detail,
+                   "post_scan": "pending"}
     op.verification = {**(op.verification or {}), "outcome": "rolled_back"}
     _event(op, "rollback", "done", detail)
 
@@ -1166,8 +1221,13 @@ def verify_after_scan(db: Session, website: Website) -> list[RemediationOperatio
     ops = db.execute(select(RemediationOperation).where(
         RemediationOperation.website_id == website.id,
         or_(RemediationOperation.status == "verifying",
-            RemediationOperation.status.in_(("resolved", "partially_resolved"))))).scalars().all()
+            RemediationOperation.status.in_(("resolved", "partially_resolved", "rolled_back"))))).scalars().all()
     for op in ops:
+        if op.status == "rolled_back":
+            if (op.rollback or {}).get("post_scan") == "pending":
+                _evaluate_rollback(db, op, website)
+                done.append(op)
+            continue
         if op.status == "verifying":
             _evaluate(db, op, website)
             done.append(op)
@@ -1193,6 +1253,45 @@ def verify_after_scan_safely(db: Session, website: Website) -> None:
     except Exception as exc:  # noqa: BLE001 - a verification problem never fails the scan
         structlog.get_logger().error("remediation_verify_failed", website=str(website.id),
                                      error=f"{type(exc).__name__}: {exc}")
+
+
+def _public_paths(op: RemediationOperation) -> list[str]:
+    """Web paths of removed PHP and other files worth requesting (folders: their PHP files)."""
+    before = op.before_state or {}
+    folder = before.get("folder")
+    names = [f"{folder}/{p}" for p in before.get("manifest", {})] if folder else list(before.get("manifest", {}))
+    return sorted(p for p in names if p.endswith((".php", ".phtml", ".phar", ".html", ".js")))
+
+
+def _evaluate_rollback(db: Session, op: RemediationOperation, website: Website) -> None:
+    """After a rollback, the next scan must see the original version and the website must respond."""
+    checks = []
+    attention = False
+    if op.kind in ("plugin_update", "theme_update"):
+        b = op.proposal["binding"]
+        inst = _install(db, website, b["product"], b["slug"], b["root"])
+        seen = inst.version if inst else None
+        ok = seen == (op.before_state or {}).get("version")
+        checks.append({"label": "Original version restored", "ok": ok, "detail": f"scan sees {seen or 'nothing'}"})
+        if not ok:
+            _rollback_failed(op, website, f"the scan sees version {seen or 'nothing'}, not "
+                                          f"{(op.before_state or {}).get('version')}.")
+    try:
+        state, detail = probe_availability(website.url)
+    except Exception as exc:  # noqa: BLE001
+        state, detail = "error", type(exc).__name__
+    up = state in ("up", "degraded")
+    checks.append({"label": "Website responds", "ok": up, "detail": f"{state} ({detail})"})
+    attention = not up or op.status == "rollback_failed"
+    op.rollback = {**(op.rollback or {}), "post_scan": "done", "post_checks": checks, "attention": attention,
+                   "post_scan_at": _now().isoformat()}
+    _event(op, "rollback_verified", "done" if not attention else "warning",
+           "; ".join(f"{c['label']}: {c['detail']}" for c in checks))
+    _audit(db, op, "rollback_verified", AuditActor(actor_type="system"),
+           outcome="success" if not attention else "failure")
+    if attention:
+        notify(db, op, "rollback_attention", "Website needs attention after rollback",
+               "; ".join(f"{c['label']}: {c['detail']}" for c in checks))
 
 
 def _reappeared(db: Session, op: RemediationOperation, website: Website) -> str | None:
@@ -1231,6 +1330,15 @@ def _evaluate(db: Session, op: RemediationOperation, website: Website) -> None:
         checks.append({"label": "Removed items absent from the scan", "ok": back is None, "detail": back or "absent"})
         if back:
             outcome = "threat_reappeared"
+        exposed = []
+        for path in _public_paths(op)[:10]:
+            ok, detail = probe_absent(f"{website.url.rstrip('/')}/{path}")
+            if not ok:
+                exposed.append(f"{path} ({detail})")
+        checks.append({"label": "Removed files not reachable from the web", "ok": not exposed,
+                       "detail": ", ".join(exposed) if exposed else f"checked {min(len(_public_paths(op)), 10)}"})
+        if exposed and outcome == "resolved":
+            outcome = "verification_failed"
     try:
         state, detail = probe_availability(website.url)
     except Exception as exc:  # noqa: BLE001
@@ -1246,6 +1354,8 @@ def _evaluate(db: Session, op: RemediationOperation, website: Website) -> None:
     _event(op, "verified", "done" if outcome == "resolved" else "warning", OUTCOMES[outcome])
     _audit(db, op, "verified", AuditActor(actor_type="system"),
            outcome="success" if outcome == "resolved" else "failure", result=outcome)
+    notify(db, op, f"verified-{outcome}", OUTCOMES[outcome],
+           "; ".join(f"{c['label']}: {c['detail']}" for c in checks))
 
 
 # ---------------------------------------------------------------- views
@@ -1265,6 +1375,7 @@ def op_dict(db: Session, op: RemediationOperation, detail: bool = False) -> dict
         "approval_expires_at": op.approval_expires_at, "completed_at": op.completed_at,
         "ticket_id": str(op.ticket_id) if op.ticket_id else None, "db_upgrade": op.db_upgrade,
         "outcome": (op.verification or {}).get("outcome"),
+        "attention": op.status in ATTENTION or bool((op.rollback or {}).get("attention")),
     }
     if detail:
         ok, why = can_roll_back(op)
@@ -1285,8 +1396,24 @@ def op_dict(db: Session, op: RemediationOperation, detail: bool = False) -> dict
 
 def listing(db: Session, *, tenant_id: uuid.UUID | None = None, website_id: uuid.UUID | None = None,
             status: str | None = None, kind: str | None = None, risk: str | None = None,
-            ticket_id: uuid.UUID | None = None, limit: int = 200) -> list[RemediationOperation]:
+            ticket_id: uuid.UUID | None = None, component: str | None = None, severity: str | None = None,
+            user_id: uuid.UUID | None = None, date_from=None, date_to=None,
+            limit: int = 200) -> list[RemediationOperation]:
     q = select(RemediationOperation)
+    if component:
+        like = "%" + component.lower().replace("\\", "").replace("%", "").replace("_", "\\_") + "%"
+        q = q.where(or_(RemediationOperation.component["slug"].astext.ilike(like),
+                        RemediationOperation.component["name"].astext.ilike(like),
+                        RemediationOperation.component["folder"].astext.ilike(like)))
+    if severity:
+        q = q.where(RemediationOperation.proposal["severity"].astext == severity.lower())
+    if user_id:
+        q = q.where(or_(RemediationOperation.requested_by == user_id, RemediationOperation.approved_by == user_id,
+                        RemediationOperation.executed_by == user_id, RemediationOperation.decided_by == user_id))
+    if date_from:
+        q = q.where(RemediationOperation.created_at >= date_from)
+    if date_to:
+        q = q.where(RemediationOperation.created_at <= date_to)
     for col, val in ((RemediationOperation.tenant_id, tenant_id), (RemediationOperation.website_id, website_id),
                      (RemediationOperation.kind, kind), (RemediationOperation.risk, risk),
                      (RemediationOperation.ticket_id, ticket_id)):
@@ -1294,6 +1421,8 @@ def listing(db: Session, *, tenant_id: uuid.UUID | None = None, website_id: uuid
             q = q.where(col == val)
     if status == "open":
         q = q.where(RemediationOperation.status.in_(OPEN))
+    elif status == "attention":
+        q = q.where(RemediationOperation.status.in_(ATTENTION))
     elif status:
         q = q.where(RemediationOperation.status == status)
     return list(db.execute(q.order_by(RemediationOperation.created_at.desc()).limit(limit)).scalars())
@@ -1301,7 +1430,9 @@ def listing(db: Session, *, tenant_id: uuid.UUID | None = None, website_id: uuid
 
 def counts(ops: list[RemediationOperation]) -> dict[str, int]:
     c = {"awaiting_approval": 0, "approved": 0, "running": 0, "awaiting_db_upgrade": 0, "resolved": 0,
-         "needs_attention": 0, "rolled_back": 0, "total": len(ops)}
+         "failed": 0, "needs_attention": 0, "rollbacks": 0, "rolled_back": 0, "websites_attention": 0,
+         "total": len(ops)}
+    sites: set = set()
     for op in ops:
         if op.status in OPEN:
             c["awaiting_approval"] += 1
@@ -1313,11 +1444,16 @@ def counts(ops: list[RemediationOperation]) -> dict[str, int]:
             c["awaiting_db_upgrade"] += 1
         elif op.status == "resolved":
             c["resolved"] += 1
-        elif op.status == "rolled_back":
+        if op.status in ("failed", "rollback_failed", "interrupted"):
+            c["failed"] += 1
+        if op.status in ("rolled_back", "rollback_failed", "rolling_back"):
+            c["rollbacks"] += 1
+        if op.status == "rolled_back":
             c["rolled_back"] += 1
-        elif op.status in ("partially_resolved", "still_vulnerable", "threat_reappeared", "verification_failed",
-                           "rollback_failed", "failed"):
+        if op.status in ATTENTION or (op.rollback or {}).get("attention"):
             c["needs_attention"] += 1
+            sites.add(op.website_id)
+    c["websites_attention"] = len(sites)
     return c
 
 
@@ -1362,3 +1498,46 @@ def update_candidates(db: Session, website: Website) -> list[dict[str, Any]]:
                     "suggested_target": target, "open_findings": len(findings), "manual_only": manual,
                     "kind": "plugin_update" if inst.product == vendor.PLUGIN else "theme_update"})
     return out
+
+
+# ---------------------------------------------------------------- maintenance (beat)
+
+
+def recover_interrupted(db: Session) -> int:
+    """An operation still 'executing' or 'rolling back' long after it started was interrupted (worker restart,
+    power cut). Its files may be half changed: flag it, with the way back, instead of leaving it 'running'."""
+    n = 0
+    cutoff = _now() - STALE_AFTER
+    for op in db.execute(select(RemediationOperation).where(
+            RemediationOperation.status.in_(("executing", "rolling_back")),
+            RemediationOperation.updated_at < cutoff)).scalars():
+        was = op.status
+        op.status = "interrupted"
+        op.status_detail = (f"The change stopped while {'executing' if was == 'executing' else 'rolling back'} "
+                            "(the server restarted or lost the connection). Files may be partly changed: review the "
+                            "progress below, then roll back" + (" (an encrypted copy of the original is kept)."
+                                                                if op.archive_key else "."))
+        op.rollback = {**(op.rollback or {}), "recovery_steps": [
+            "Review the last progress step to see how far the change got.",
+            "Roll back to restore the archived original state (verified file by file)." if op.archive_key else
+            "No archive was taken yet: nothing had been changed before the interruption, or restore from backup.",
+            "Run a scan afterwards and check the website."]}
+        _event(op, "interrupted", "failed", op.status_detail)
+        _audit(db, op, "interrupted", AuditActor(actor_type="system"), outcome="failure", was=was)
+        notify(db, op, "interrupted", "Change interrupted: needs attention", op.status_detail)
+        n += 1
+    return n
+
+
+def prune_archives(db: Session) -> int:
+    """Encrypted originals are kept for rollback for ARCHIVE_DAYS after completion, then deleted (the record of the
+    change stays; rollback from CyberWatch's copy is no longer possible)."""
+    n = 0
+    for op in db.execute(select(RemediationOperation).where(
+            RemediationOperation.archive_key.is_not(None),
+            RemediationOperation.completed_at < _now() - timedelta(days=ARCHIVE_DAYS))).scalars():
+        storage.delete(op.tenant_id, op.archive_key)
+        op.archive_key, op.archive_nonce = None, None
+        op.rollback = {**(op.rollback or {}), "available": False, "archive_expired": True}
+        n += 1
+    return n

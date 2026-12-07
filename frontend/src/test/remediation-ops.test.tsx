@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { theme } from "../design/theme";
 import { type Operation, RemediationApprovalsPage, RemediationOperationPage } from "../pages/app/Remediation";
+import { RemediationHistoryPage } from "../pages/ops/RemediationOperations";
 
 afterEach(() => vi.restoreAllMocks());
 const at = "2026-12-06T10:00:00+00:00";
@@ -43,7 +44,7 @@ function mockApi(detail: Operation) {
   vi.spyOn(api, "get").mockImplementation(async (path: string) => {
     if (path === "/tenants/t") return { id: "t", name: "Alpha", permissions: ["remediation:read", "remediation:approve"], read_only: false } as never;
     if (path.endsWith("/operations/op1")) return detail as never;
-    return { items: [detail], counts: { awaiting_approval: 1, resolved: 2, needs_attention: 0 }, can_approve: true } as never;
+    return { items: [detail], counts: { awaiting_approval: 1, approved: 0, running: 0, resolved: 2, failed: 1, awaiting_db_upgrade: 3, rollbacks: 4, websites_attention: 5, needs_attention: 6 }, can_approve: true } as never;
   });
   return post;
 }
@@ -51,8 +52,8 @@ function mockApi(detail: Operation) {
 it("shows all ten sections and only approves with both acknowledgements and the typed hostname", async () => {
   const post = mockApi(op());
   wrap("/app/t/remediation/op1", "/app/:tenantId/remediation/:opId", <RemediationOperationPage />);
-  await screen.findByText("1. Summary");
-  for (const s of ["2. Finding", "3. Proposed change", "4. Pre-checks and compatibility", "5. Expected outcome and risks", "6. Backup evidence", "7. Rollback plan", "8. Approval", "9. Progress", "10. Verification and rollback"]) {
+  await screen.findByText("1. Security finding");
+  for (const s of ["2. Threat explanation", "3. Proposed remediation", "4. Compatibility assessment", "5. Backup verification", "6. Approval history", "7. Execution progress", "8. Affected files and components", "9. Verification results", "10. Rollback information"]) {
     expect(screen.getByText(s)).toBeTruthy();
   }
   expect(screen.getByText(/published checksums/)).toBeTruthy();
@@ -82,4 +83,32 @@ it("lists proposals with counts in the approval centre", async () => {
   expect(await screen.findByText("RM-261206-ABC123")).toBeTruthy();
   expect(screen.getByText("Hello Dolly 1.7.2 → 1.7.3")).toBeTruthy();
   expect(screen.getByText("Awaiting approval", { selector: ".mantine-Badge-label" })).toBeTruthy();
+  for (const t of ["Pending approvals", "Approved", "In progress", "Successful", "Failed", "Database upgrades pending", "Rollbacks", "Websites needing attention"]) {
+    expect(screen.getAllByText(t).length).toBeGreaterThan(0);
+  }
+  expect(screen.getByText("6 change(s)")).toBeTruthy();
+});
+
+it("sends the history filters to the API and the export link", async () => {
+  mockApi(op());
+  const get = vi.mocked(api.get);
+  wrap("/app/t/remediation", "/app/:tenantId/remediation", <RemediationApprovalsPage />);
+  await screen.findByText("RM-261206-ABC123");
+  fireEvent.change(screen.getByLabelText("Component"), { target: { value: "hello-dolly" } });
+  fireEvent.click(screen.getByText("Attention"));
+  await waitFor(() => expect(get).toHaveBeenCalledWith("/tenants/t/remediation/operations", expect.objectContaining({ component: "hello-dolly", status: "attention" })));
+  const link = screen.getByRole("link", { name: "Export history (CSV)" }) as HTMLAnchorElement;
+  expect(link.href).toContain("component=hello-dolly");
+  expect(link.href).toContain("status=attention");
+});
+
+it("shows the read-only remediation history to auditors", async () => {
+  vi.spyOn(api, "get").mockResolvedValue({ items: [op({ status: "resolved", status_label: "Resolved", approved_by: "Owner" })], counts: { awaiting_approval: 0 } } as never);
+  const post = vi.spyOn(api, "post");
+  wrap("/admin/remediation-history", "/admin/remediation-history", <RemediationHistoryPage />);
+  expect(await screen.findByText("RM-261206-ABC123")).toBeTruthy();
+  expect(screen.getByText("Engineer / Owner")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+  expect(vi.mocked(api.get).mock.calls.every(([p]) => p === "/ops/remediation/operations")).toBe(true);
 });

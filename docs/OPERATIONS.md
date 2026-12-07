@@ -409,6 +409,11 @@ quarantining files or a folder, or permanently deleting earlier quarantined item
 Premium plugins (not on wordpress.org) are never downloaded from anywhere else: update them manually from the
 vendor account. If a rollback fails, the change page lists recovery steps; restore from the site's own backup.
 
+A change left "executing" or "rolling back" for 30 minutes (e.g. a worker restart mid-change) is marked
+**Interrupted** by the stale-job sweep: check the website, then roll back from the change page or follow its recovery
+steps. Pre-change archives are kept 90 days after completion. Auditors see every change, read-only, in Admin >
+Remediation history; the customer's list and CSV export filter by component, severity, administrator and dates.
+
 ## Investigating a website that keeps failing availability checks
 ```
 sudo -u cyberwatch docker compose exec api python -m app.cli availability-report example.com 3

@@ -104,8 +104,15 @@ def wporg_pkgs(monkeypatch):
 
 @pytest.fixture
 def probe(monkeypatch):
-    state = {"outcome": "up"}
+    state = {"outcome": "up", "exposed": set(), "requested": []}
     monkeypatch.setattr(remediation_ops, "probe_availability", lambda url: (state["outcome"], "HTTP 200"))
+
+    def absent(url):
+        state["requested"].append(url)
+        hit = any(url.endswith(p) for p in state["exposed"])
+        return (not hit, "HTTP 200" if hit else "HTTP 404")
+
+    monkeypatch.setattr(remediation_ops, "probe_absent", absent)
     return state
 
 
@@ -724,3 +731,140 @@ def test_csv_export_neutralises_formulas(site):
         db.commit()
     text = h["sess"].get(f"{h['app']}/operations/export.csv").text
     assert "'=HYPERLINK" in text
+
+
+# ------------------------------------------------------------------ gap closure: notifications, filters, recovery
+
+
+def _emails(subject_part: str) -> list:
+    from app.models import Notification as NotificationDelivery
+
+    with platform_session() as db:
+        return [(n.recipient, n.subject) for n in db.execute(select(NotificationDelivery)).scalars()
+                if subject_part in (n.subject or "")]
+
+
+def test_approvers_are_notified_and_cancel_works(site, alice):
+    h = site
+    op = _propose(h, kind="file_quarantine", files=[{"path": "wp-content/uploads/shell.php"}]).json()
+    sent = _emails("Approval needed")
+    assert sent and all(op["reference"] in subj for _, subj in sent)
+    assert "alice@alpha.example.com" in {r for r, _ in sent}
+    r = h["sess"].post(f"{h['app']}/operations/{op['id']}/decision", json={"decision": "cancel"})
+    assert r.status_code == 200 and r.json()["status"] == "cancelled"
+    assert _execute(h, op["id"]).json()["error"]["code"] == "bad_state"
+    assert any(e["step"] == "cancel" for e in r.json()["events"])
+
+
+def test_quarantined_files_must_be_unreachable(site, probe):
+    h = site
+    _backup(h)
+    op = _propose(h, kind="file_quarantine", files=[{"path": "wp-content/uploads/shell.php"}]).json()
+    assert h["sess"].post(f"{h['app']}/operations/{op['id']}/approve",
+                          json={"confirm": True, "backup_acknowledged": True}).status_code == 200
+    assert _execute(h, op["id"]).json()["status"] == "verifying"
+    probe["exposed"] = {"wp-content/uploads/shell.php"}  # e.g. a cache or CDN still serves it
+    run_dispatched()
+    d = h["sess"].get(f"{h['app']}/operations/{op['id']}").json()
+    assert d["status"] == "verification_failed", d["verification"]
+    chk = next(c for c in d["verification"]["checks"] if c["label"] == "Removed files not reachable from the web")
+    assert not chk["ok"] and "shell.php" in chk["detail"]
+    assert any(u.endswith("/wp-content/uploads/shell.php") for u in probe["requested"])
+    assert _emails("Verification Failed")
+
+
+def test_rollback_is_rechecked_after_the_next_scan(site, probe):
+    h = site
+    _backup(h)
+    op = _propose(h, kind="plugin_update", slug="hello-dolly", target_version="1.7.3").json()
+    assert _approve(h, op["id"]).status_code == 200
+    assert _execute(h, op["id"]).json()["status"] == "verifying"
+    run_dispatched()
+    d = h["sess"].post(f"{h['app']}/operations/{op['id']}/rollback").json()
+    assert d["status"] == "rolled_back" and d["rollback"]["post_scan"] == "pending"
+    probe["outcome"] = "down"
+    run_dispatched()
+    d = h["sess"].get(f"{h['app']}/operations/{op['id']}").json()
+    assert d["status"] == "rolled_back" and d["rollback"]["post_scan"] == "done"
+    checks = {c["label"]: c for c in d["rollback"]["post_checks"]}
+    assert checks["Original version restored"]["ok"] and "1.7.2" in checks["Original version restored"]["detail"]
+    assert not checks["Website responds"]["ok"] and d["rollback"]["attention"] and d["attention"]
+    listing = h["sess"].get(f"{h['app']}/operations").json()
+    assert listing["counts"]["needs_attention"] == 1 and listing["counts"]["websites_attention"] == 1
+    assert listing["counts"]["rollbacks"] == 1
+    assert _emails("needs attention after rollback")
+
+
+def test_partial_rollback_is_reported(site):
+    h = site
+    _backup(h)
+    files = [{"path": "wp-content/uploads/shell.php"}, {"path": "wp-content/uploads/x.php"}]
+    op = _propose(h, kind="file_quarantine", files=files).json()
+    assert h["sess"].post(f"{h['app']}/operations/{op['id']}/approve",
+                          json={"confirm": True, "backup_acknowledged": True}).status_code == 200
+    assert _execute(h, op["id"]).json()["status"] == "verifying"
+    up = h["web"] / "wp-content" / "uploads"
+    (up / "x.php").write_text("<?php // a new file the owner uploaded\n")
+    d = h["sess"].post(f"{h['app']}/operations/{op['id']}/rollback").json()
+    assert d["status"] == "rollback_failed" and "Partial rollback: 1 item(s)" in d["status_detail"]
+    assert (up / "shell.php").exists() and (up / "x.php").read_text() == "<?php // a new file the owner uploaded\n"
+
+
+def test_interrupted_operations_are_flagged_and_archives_pruned(site):
+    import uuid as _uuid
+
+    h = site
+    _backup(h)
+    op = _propose(h, kind="component_disable", product="wordpress-plugin", slug="hello-dolly").json()
+    assert _approve(h, op["id"]).status_code == 200
+    assert _execute(h, op["id"]).json()["status"] == "verifying"
+    with platform_session() as db:
+        o = db.get(RemediationOperation, _uuid.UUID(op["id"]))
+        o.status, o.updated_at = "executing", utcnow() - timedelta(hours=1)
+        db.commit()
+        assert remediation_ops.recover_interrupted(db) == 1
+        db.commit()
+    d = h["sess"].get(f"{h['app']}/operations/{op['id']}").json()
+    assert d["status"] == "interrupted" and d["can_roll_back"] and d["rollback"]["recovery_steps"]
+    assert _emails("interrupted")
+    d = h["sess"].post(f"{h['app']}/operations/{op['id']}/rollback").json()
+    assert d["status"] == "rolled_back" and h["plugin"].exists()
+    with platform_session() as db:
+        o = db.get(RemediationOperation, _uuid.UUID(op["id"]))
+        o.completed_at = utcnow() - timedelta(days=remediation_ops.ARCHIVE_DAYS + 1)
+        o.status = "resolved"
+        db.commit()
+        from app.services.retention import run_retention
+
+        assert run_retention(db)["remediation_archives"] == 1
+        db.commit()
+    d = h["sess"].get(f"{h['app']}/operations/{op['id']}").json()
+    assert not d["can_roll_back"] and "deleted after" in d["rollback_unavailable_reason"]
+
+
+def test_history_filters_auditor_and_rate_limit(site, monkeypatch):
+    h = site
+    upd = _propose(h, kind="plugin_update", slug="hello-dolly", target_version="1.7.3").json()
+    fq = _propose(h, kind="file_quarantine", files=[{"path": "wp-content/uploads/shell.php"}]).json()
+    get = lambda **p: [i["reference"] for i in h["sess"].get(f"{h['app']}/operations", params=p).json()["items"]]  # noqa: E731
+    assert get(component="hello") == [upd["reference"]]
+    assert get(severity="critical") == [upd["reference"]]
+    assert get(kind="file_quarantine") == [fq["reference"]]
+    assert set(get(date_from=(utcnow() - timedelta(hours=1)).isoformat())) == {upd["reference"], fq["reference"]}
+    assert get(date_to=(utcnow() - timedelta(hours=1)).isoformat()) == []
+    with platform_session() as db:
+        eng_id = db.get(RemediationOperation, __import__("uuid").UUID(upd["id"])).requested_by
+    assert len(get(user_id=str(eng_id))) == 2
+    csv = h["sess"].get(f"{h['app']}/operations/export.csv", params={"kind": "plugin_update"}).text
+    assert upd["reference"] in csv and fq["reference"] not in csv
+    # Read-only auditors see the Remediation Centre; other staff without the service desk do not.
+    auditor = _staff("auditor-rm@trustdata.example.com", ["auditor"])
+    r = auditor.get("/api/v1/ops/remediation/operations", params={"tenant_id": str(h["tid"])})
+    assert r.status_code == 200 and len(r.json()["items"]) == 2
+    assert auditor.post(f"{h['ops']}/operations", json={"kind": "file_quarantine", "files": []}).status_code == 403
+    billing = _staff("billing-rm@trustdata.example.com", ["billing_admin"])
+    assert billing.get("/api/v1/ops/remediation/operations").status_code == 403
+    # Proposals are rate limited per engineer.
+    codes = [_propose(h, kind="file_quarantine", files=[{"path": "wp-content/uploads/x.php"}]).status_code
+             for _ in range(31)]
+    assert 429 in codes

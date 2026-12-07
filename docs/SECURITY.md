@@ -51,7 +51,10 @@ handlers run (no shell, no SQL). Packages come only from `downloads.wordpress.or
 and version, no redirects), are unpacked in memory with traversal/link/size/ratio checks and, for plugins, verified
 file by file against published checksums. Original states are archived with AES-GCM (associated data bound to the
 tenant and operation). Concurrency: row lock (`FOR UPDATE NOWAIT`) and a unique index allowing one active
-operation per target; proposals accept an idempotency key. CSV exports neutralise spreadsheet formulas.
+operation per target; proposals accept an idempotency key. CSV exports neutralise spreadsheet formulas. Approve,
+propose, execute, rollback and backup checks are rate limited per user. Removed/quarantined files are verified
+unreachable over pinned HTTPS (no redirects). Interrupted operations are flagged after 30 minutes; archives are
+deleted 90 days after completion. Notifications and audit entries never include credentials or file contents.
 
 ## Integration keys
 

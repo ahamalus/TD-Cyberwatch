@@ -61,6 +61,9 @@ def run_retention(db: Session) -> dict[str, int]:
         storage.delete(a.tenant_id, a.backup_key)
         a.backup_key, a.backup_nonce = None, None
         stats["remediation_backups"] += 1
+    from app.services.remediation_ops import prune_archives
+
+    stats["remediation_archives"] = prune_archives(db)
     stats.update(_security_history(db, now))
     ended = now - timedelta(days=s.ended_session_days)
     stats["sessions"] = db.execute(

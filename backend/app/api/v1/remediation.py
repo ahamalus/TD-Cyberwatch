@@ -21,7 +21,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.api.deps import PlatformContext, TenantContext, require, require_platform
-from app.core.errors import Conflict, NotFound, ValidationFailed
+from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailed
 from app.core.permissions import P
 from app.db.session import get_db
 from app.models import RemediationOperation, Website
@@ -31,7 +31,25 @@ from app.services.remediation import RemediationError
 router = APIRouter(prefix="/tenants/{tenant_id}/remediation", tags=["remediation"])
 ops = APIRouter(prefix="/ops", tags=["operations"])
 
-_STATUS = "^(open|" + "|".join(remediation_ops.STATUS_LABELS) + ")$"
+_STATUS = "^(open|attention|" + "|".join(remediation_ops.STATUS_LABELS) + ")$"
+
+
+def _limit(user_id: uuid.UUID, action: str, limit: int = 30, window: int = 300) -> None:
+    from app.core.ratelimit import get_limiter
+
+    get_limiter().hit(f"remediation:{action}:{user_id}", limit, window)
+
+
+class Filters:
+    """History filters shared by the lists and the export."""
+
+    def __init__(self, status: str | None = Query(None, pattern=_STATUS), website_id: uuid.UUID | None = None,
+                 kind: str | None = Query(None, max_length=32), risk: str | None = Query(None, max_length=16),
+                 component: str | None = Query(None, max_length=100),
+                 severity: str | None = Query(None, pattern="^(critical|high|medium|low)$"),
+                 user_id: uuid.UUID | None = None, date_from: datetime | None = None, date_to: datetime | None = None):
+        self.args = {"status": status, "website_id": website_id, "kind": kind, "risk": risk, "component": component,
+                     "severity": severity, "user_id": user_id, "date_from": date_from, "date_to": date_to}
 
 
 def _fail(exc: Exception):
@@ -61,10 +79,8 @@ def _website(db: Session, tenant_id: uuid.UUID, website_id: uuid.UUID) -> Websit
 
 @router.get("/operations")
 def list_operations(ctx: TenantContext = Depends(require(P.REMEDIATION_READ)), db: Session = Depends(get_db),
-                    status: str | None = Query(None, pattern=_STATUS), website_id: uuid.UUID | None = None,
-                    kind: str | None = Query(None, max_length=32), risk: str | None = Query(None, max_length=16)) -> dict:
-    rows = remediation_ops.listing(db, tenant_id=ctx.tenant_id, website_id=website_id, status=status, kind=kind,
-                                   risk=risk)
+                    f: Filters = Depends()) -> dict:
+    rows = remediation_ops.listing(db, tenant_id=ctx.tenant_id, **f.args)
     everything = remediation_ops.listing(db, tenant_id=ctx.tenant_id, limit=1000)
     return {"items": [remediation_ops.op_dict(db, o) for o in rows], "counts": remediation_ops.counts(everything),
             "can_approve": ctx.has(P.REMEDIATION_APPROVE), "policy": backups.POLICY,
@@ -73,8 +89,8 @@ def list_operations(ctx: TenantContext = Depends(require(P.REMEDIATION_READ)), d
 
 @router.get("/operations/export.csv")
 def export_operations(ctx: TenantContext = Depends(require(P.REMEDIATION_READ)), db: Session = Depends(get_db),
-                      status: str | None = Query(None, pattern=_STATUS), website_id: uuid.UUID | None = None) -> Response:
-    rows = remediation_ops.listing(db, tenant_id=ctx.tenant_id, website_id=website_id, status=status, limit=5000)
+                      f: Filters = Depends()) -> Response:
+    rows = remediation_ops.listing(db, tenant_id=ctx.tenant_id, limit=5000, **f.args)
     return Response(remediation_ops.export_csv(db, rows), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="remediation-history.csv"'})
 
@@ -102,6 +118,7 @@ def approve_operation(op_id: uuid.UUID, body: ApproveIn, ctx: TenantContext = De
     if ctx.grant is not None:
         raise ValidationFailed("Changes must be approved by the customer, not by service staff.",
                                code="separation_of_duties")
+    _limit(ctx.user.id, "decide")
     op = _op(db, ctx.tenant_id, op_id)
     try:
         remediation_ops.approve(db, op, user_id=ctx.user.id, actor=ctx.actor(), confirm=body.confirm,
@@ -155,6 +172,7 @@ def db_upgrade_done(op_id: uuid.UUID, ctx: TenantContext = Depends(require(P.REM
 def customer_rollback(op_id: uuid.UUID, ctx: TenantContext = Depends(require(P.REMEDIATION_APPROVE)),
                       db: Session = Depends(get_db)) -> dict:
     """Putting the previous state back is always the customer's right (it restores, never removes)."""
+    _limit(ctx.user.id, "rollback", 10)
     op = _op(db, ctx.tenant_id, op_id)
     try:
         op = remediation_ops.rollback(db, op.id, user_id=ctx.user.id, actor=ctx.actor())
@@ -252,6 +270,7 @@ def desk_propose(ticket_id: uuid.UUID, body: ProposeIn,
     t, blocked = _engineer(pc, ticket_id)
     if blocked:
         raise ValidationFailed(blocked, code="not_permitted")
+    _limit(pc.principal.user.id, "propose")
     w = db.get(Website, t.website_id)
     try:
         op = remediation_ops.propose(db, website=w, ticket=t, kind=body.kind, params=body.model_dump(mode="json"),
@@ -272,6 +291,7 @@ def desk_execute(ticket_id: uuid.UUID, op_id: uuid.UUID,
     t, blocked = _engineer(pc, ticket_id)
     if blocked:
         raise ValidationFailed(blocked, code="not_permitted")
+    _limit(pc.principal.user.id, "execute", 10)
     op = db.get(RemediationOperation, op_id)
     if op is None or op.ticket_id != t.id:
         raise NotFound("Operation not found.")
@@ -293,6 +313,7 @@ def desk_rollback(ticket_id: uuid.UUID, op_id: uuid.UUID,
     t, blocked = _engineer(pc, ticket_id)
     if blocked:
         raise ValidationFailed(blocked, code="not_permitted")
+    _limit(pc.principal.user.id, "rollback", 10)
     op = db.get(RemediationOperation, op_id)
     if op is None or op.ticket_id != t.id:
         raise NotFound("Operation not found.")
@@ -312,15 +333,20 @@ def desk_backup_check(ticket_id: uuid.UUID, pc: PlatformContext = Depends(requir
     t, blocked = _engineer(pc, ticket_id)
     if blocked:
         raise ValidationFailed(blocked, code="not_permitted")
+    _limit(pc.principal.user.id, "backup_check", 10)
     v = backups.check_cpanel(db, db.get(Website, t.website_id), pc.principal.actor(t.grant_id), pc.principal.user.id)
     db.commit()
     return backups.as_dict(v)
 
 
 @ops.get("/remediation/operations")
-def centre_operations(pc: PlatformContext = Depends(require_platform(P.OPS_SERVICE_DESK)),
-                      status: str | None = Query(None, pattern=_STATUS)) -> dict:
-    """Remediation Centre: every controlled operation and its state (no file lists)."""
-    rows = remediation_ops.listing(pc.db, status=status, limit=500)
+def centre_operations(pc: PlatformContext = Depends(require_platform()), f: Filters = Depends(),
+                      tenant_id: uuid.UUID | None = None) -> dict:
+    """Remediation Centre: every controlled operation and its state (no file lists). Service desk staff and
+    read-only auditors."""
+    perms = pc.principal.platform_permissions
+    if P.OPS_SERVICE_DESK not in perms and P.PLATFORM_AUDIT_READ not in perms:
+        raise Forbidden("You do not have permission to perform this action.")
+    rows = remediation_ops.listing(pc.db, tenant_id=tenant_id, limit=500, **f.args)
     everything = remediation_ops.listing(pc.db, limit=2000)
     return {"items": [remediation_ops.op_dict(pc.db, o) for o in rows], "counts": remediation_ops.counts(everything)}

@@ -2,7 +2,7 @@
  * Remediation Approval Centre (customer): every change Trust Data proposes for your websites, approved one by one
  * for its exact contents, with backup evidence, the rollback plan, real progress events, verification and history.
  */
-import { Alert, Anchor, Badge, Box, Button, Card, Checkbox, Group, List, Modal, SegmentedControl, SimpleGrid, Stack, Text, TextInput, Textarea, Timeline } from "@mantine/core";
+import { Alert, Anchor, Badge, Box, Button, Card, Checkbox, Group, List, Modal, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput, Textarea, Timeline } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { IconAlertTriangle, IconCircleCheck, IconClockHour4, IconDatabase, IconRotate2, IconShieldCheck } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,7 +32,8 @@ export interface Operation {
   };
   proposal_hash?: string; backup?: Backup | null; current_backup?: Backup | null; events?: OpEvent[];
   verification?: { outcome?: string; at?: string; checks?: { label: string; ok: boolean; detail: string }[] };
-  rollback?: { ok?: boolean; detail?: string; error?: string; recovery_steps?: string[] };
+  rollback?: { ok?: boolean; detail?: string; error?: string; recovery_steps?: string[]; post_checks?: { label: string; ok: boolean; detail: string }[]; attention?: boolean };
+  attention?: boolean;
   after?: { previous_location?: string; not_carried_over?: string[]; preserved?: string[] };
   can_roll_back?: boolean; rollback_unavailable_reason?: string | null; can_approve?: boolean; decision_note?: string | null; decided_by?: string | null;
   executed_by?: string | null; started_at?: string | null;
@@ -43,7 +44,7 @@ const onError = (e: unknown) => notifications.show({ color: "threat", title: "Ac
 const STATUS_COLOR: Record<string, string> = {
   pending_approval: "amber", info_requested: "amber", approved: "cyber", executing: "cyber", verifying: "cyber", rolling_back: "cyber",
   awaiting_db_upgrade: "amber", resolved: "secure", partially_resolved: "amber", still_vulnerable: "threat", threat_reappeared: "threat",
-  verification_failed: "threat", rolled_back: "gray", rollback_failed: "threat", failed: "threat", rejected: "gray", cancelled: "gray", expired: "gray",
+  verification_failed: "threat", interrupted: "threat", rolled_back: "gray", rollback_failed: "threat", failed: "threat", rejected: "gray", cancelled: "gray", expired: "gray",
 };
 
 export function OpStatus({ op }: { op: Pick<Operation, "status" | "status_label"> }) {
@@ -64,22 +65,42 @@ function target(op: Operation) {
 export function RemediationApprovalsPage() {
   const tid = useTenantId();
   const [status, setStatus] = useState("open");
-  const q = useQuery({ queryKey: ["remediation-ops", tid, status], queryFn: () => api.get<{ items: Operation[]; counts: Record<string, number>; can_approve: boolean }>(`/tenants/${tid}/remediation/operations`, status === "all" ? {} : { status }) });
+  const [component, setComponent] = useState("");
+  const [severity, setSeverity] = useState<string | null>(null);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const params: Record<string, string> = {};
+  if (status !== "all") params.status = status;
+  if (component.trim()) params.component = component.trim();
+  if (severity) params.severity = severity;
+  if (from) params.date_from = new Date(from).toISOString();
+  if (to) params.date_to = new Date(`${to}T23:59:59`).toISOString();
+  const q = useQuery({ queryKey: ["remediation-ops", tid, params], queryFn: () => api.get<{ items: Operation[]; counts: Record<string, number>; can_approve: boolean }>(`/tenants/${tid}/remediation/operations`, params) });
   const c = q.data?.counts ?? {};
   return (
     <>
       <PageHeader title="Remediation approvals" description="Changes Trust Data proposes for your websites. Nothing is changed until an owner, administrator or security lead approves that exact change; you can roll any change back."
-        actions={<Button component="a" variant="default" size="xs" href={downloadUrl(`/tenants/${tid}/remediation/operations/export.csv`)}>Export history (CSV)</Button>} />
+        actions={<Button component="a" variant="default" size="xs" href={downloadUrl(`/tenants/${tid}/remediation/operations/export.csv`, params)}>Export history (CSV)</Button>} />
       <SimpleGrid cols={{ base: 2, md: 4 }} mb="md">
-        <StatCard label="Awaiting approval" value={c.awaiting_approval ?? 0} icon={IconClockHour4} tone="amber" loading={q.isLoading} />
-        <StatCard label="In progress" value={(c.approved ?? 0) + (c.running ?? 0) + (c.awaiting_db_upgrade ?? 0)} icon={IconRotate2} loading={q.isLoading} context={c.awaiting_db_upgrade ? `${c.awaiting_db_upgrade} awaiting database upgrade` : undefined} />
-        <StatCard label="Resolved" value={c.resolved ?? 0} icon={IconCircleCheck} tone="secure" loading={q.isLoading} />
-        <StatCard label="Needs attention" value={c.needs_attention ?? 0} icon={IconAlertTriangle} tone="threat" loading={q.isLoading} context={c.rolled_back ? `${c.rolled_back} rolled back` : undefined} />
+        <StatCard label="Pending approvals" value={c.awaiting_approval ?? 0} icon={IconClockHour4} tone="amber" loading={q.isLoading} />
+        <StatCard label="Approved" value={c.approved ?? 0} icon={IconShieldCheck} loading={q.isLoading} />
+        <StatCard label="In progress" value={c.running ?? 0} icon={IconRotate2} loading={q.isLoading} />
+        <StatCard label="Successful" value={c.resolved ?? 0} icon={IconCircleCheck} tone="secure" loading={q.isLoading} />
+        <StatCard label="Failed" value={c.failed ?? 0} icon={IconAlertTriangle} tone="threat" loading={q.isLoading} />
+        <StatCard label="Database upgrades pending" value={c.awaiting_db_upgrade ?? 0} icon={IconDatabase} tone="amber" loading={q.isLoading} />
+        <StatCard label="Rollbacks" value={c.rollbacks ?? 0} icon={IconRotate2} loading={q.isLoading} />
+        <StatCard label="Websites needing attention" value={c.websites_attention ?? 0} icon={IconAlertTriangle} tone="threat" loading={q.isLoading} context={c.needs_attention ? `${c.needs_attention} change(s)` : undefined} />
       </SimpleGrid>
       <Card>
-        <Group justify="flex-end" mb="sm">
+        <Group justify="space-between" mb="sm" align="flex-end">
+          <Group gap="xs" align="flex-end">
+            <TextInput size="xs" label="Component" placeholder="e.g. elementor" value={component} onChange={(e) => setComponent(e.currentTarget.value)} w={150} />
+            <Select size="xs" label="Severity" clearable value={severity} onChange={setSeverity} w={120} data={["critical", "high", "medium", "low"]} />
+            <TextInput size="xs" type="date" label="From" value={from} onChange={(e) => setFrom(e.currentTarget.value)} />
+            <TextInput size="xs" type="date" label="To" value={to} onChange={(e) => setTo(e.currentTarget.value)} />
+          </Group>
           <SegmentedControl size="xs" value={status} onChange={setStatus} aria-label="Status filter"
-            data={[{ value: "open", label: "Awaiting" }, { value: "approved", label: "Approved" }, { value: "resolved", label: "Resolved" }, { value: "rolled_back", label: "Rolled back" }, { value: "all", label: "All" }]} />
+            data={[{ value: "open", label: "Awaiting" }, { value: "approved", label: "Approved" }, { value: "resolved", label: "Resolved" }, { value: "attention", label: "Attention" }, { value: "rolled_back", label: "Rolled back" }, { value: "all", label: "All" }]} />
         </Group>
         <DataTable<Operation>
           rows={q.data?.items}
@@ -207,49 +228,56 @@ export function RemediationOperationPage() {
             <Button size="xs" loading={dbDone.isPending} onClick={() => window.confirm("Confirm the database update has been completed in WordPress?") && dbDone.mutate()}>The database update is done</Button>
           </Alert>
         )}
-        <Section title="1. Summary">
+        <Section title="1. Security finding">
           <KeyValue items={[
-            ["Organisation", op.organisation ?? "—"], ["Website", op.website?.hostname ?? "—"], ["Operation", op.operation],
-            ["Target", target(op)], ["Requested by", `${op.requested_by ?? "—"} · ${fmtDateTime(op.requested_at)}`],
-            ["Approved by", op.approved_by ? `${op.approved_by} · ${fmtDateTime(op.approved_at)} (valid until ${fmtDateTime(op.approval_expires_at)})` : "—"],
+            ["Organisation", op.organisation ?? "—"], ["Website", op.website?.hostname ?? "—"],
+            ["Severity", op.severity ?? "—"], ["Requested by", `${op.requested_by ?? "—"} · ${fmtDateTime(op.requested_at)}`],
+          ]} />
+          {p?.findings.length ? (
+            <List size="sm" spacing={4} mt="xs">{p.findings.map((f) => <List.Item key={f.id}><b>{f.title}</b> {f.cve ? `(${f.cve})` : ""}</List.Item>)}</List>
+          ) : <Text size="sm" c="dimmed" mt="xs">Not linked to a vulnerability finding (clean-up or hardening work).</Text>}
+        </Section>
+        <Section title="2. Threat explanation">
+          {p?.findings.length ? (
+            <Stack gap={4}>
+              {p.findings.map((f) => <Text key={f.id} size="sm">{f.title}: severity {f.severity ?? "unrated"}{f.cvss ? ` (CVSS ${f.cvss})` : ""}, confidence {f.confidence}, {f.classification}.</Text>)}
+              <Anchor component={Link} to={`/app/${tid}/websites/${op.website?.id}/profile`} size="sm">Full technical and executive explanation on the website's security profile</Anchor>
+            </Stack>
+          ) : <Text size="sm">{op.status_detail ?? p?.expected_outcome}</Text>}
+        </Section>
+        <Section title="3. Proposed remediation">
+          <KeyValue items={[
+            ["Operation", op.operation], ["Target", target(op)],
+            ["Package source", p?.source ?? "—"], ["Integrity", p?.integrity === "checksums_verified" ? "Every file checked against wordpress.org's published checksums" : p?.integrity === "transport_only" ? "Transport only (no published checksums)" : "—"],
+            ["Expected outcome", p?.expected_outcome ?? "—"],
             ["Change fingerprint", <Text key="h" size="xs" className="cw-mono">{op.proposal_hash?.slice(0, 16)}…</Text>],
           ]} />
-        </Section>
-        <Section title="2. Finding">
-          {p?.findings.length ? (
-            <List size="sm" spacing={4}>{p.findings.map((f) => <List.Item key={f.id}><b>{f.title}</b> {f.cve ? `(${f.cve})` : ""} · {f.severity ?? "unrated"}{f.cvss ? ` ${f.cvss}` : ""} · {f.classification}</List.Item>)}</List>
-          ) : <Text size="sm" c="dimmed">Not linked to a vulnerability finding (clean-up or hardening work).</Text>}
-        </Section>
-        <Section title="3. Proposed change">
-          <KeyValue items={[
-            ["Component", op.component.name ?? op.component.slug ?? op.component.folder ?? "—"],
-            ["Versions", op.target_version ? `${op.from_version ?? "?"} → ${op.target_version}` : "—"],
-            ["Package source", p?.source ?? "—"], ["Integrity", p?.integrity === "checksums_verified" ? "Every file checked against wordpress.org's published checksums" : p?.integrity === "transport_only" ? "Transport only (no published checksums)" : "—"],
-            ["Files", p?.files.length ? <Text key="f" size="xs" className="cw-mono">{p.files.slice(0, 20).join(", ")}{p.files.length > 20 ? ` … (${p.files.length})` : ""}</Text> : "—"],
-          ]} />
-        </Section>
-        <Section title="4. Pre-checks and compatibility">{p ? <ChecksList checks={p.checks} /> : null}</Section>
-        <Section title="5. Expected outcome and risks">
-          <Text size="sm" mb="xs">{p?.expected_outcome}</Text>
+          <Text size="sm" fw={600} mt="xs">Risks</Text>
           <List size="sm" spacing={2}>{p?.risks.map((r) => <List.Item key={r}>{r}</List.Item>)}</List>
         </Section>
-        <Section title="6. Backup evidence" actions={approver && op.website ? <BackupConfirm websiteId={op.website.id} onDone={refresh} /> : undefined}>
+        <Section title="4. Compatibility assessment">{p ? <ChecksList checks={p.checks} /> : null}</Section>
+        <Section title="5. Backup verification" actions={approver && op.website ? <BackupConfirm websiteId={op.website.id} onDone={refresh} /> : undefined}>
           <Stack gap="xs">
             {op.backup && <BackupCard b={op.backup} title="Bound to the approval" />}
             {!op.backup && <BackupCard b={op.current_backup} title="Current evidence" />}
             <Text size="xs" c="dimmed">Required for this kind of change: {p?.policy.backup ? "recent backup evidence and approval" : "approval"}. There is no override.</Text>
           </Stack>
         </Section>
-        <Section title="7. Rollback plan"><List size="sm" spacing={2}>{p?.rollback_plan.map((r) => <List.Item key={r}>{r}</List.Item>)}</List></Section>
-        <Section title="8. Approval">
-          {["pending_approval", "info_requested"].includes(op.status) && op.can_approve ? <ApprovePanel op={op} onDone={refresh} /> : (
-            <Stack gap="xs">
-              <Text size="sm">{op.approved_by ? `Approved by ${op.approved_by} on ${fmtDateTime(op.approved_at)}.` : op.decided_by ? `${op.status_label} by ${op.decided_by}${op.decision_note ? `: ${op.decision_note}` : ""}.` : approver ? "You proposed this change or it is not awaiting approval." : "Only owners, administrators and security leads approve changes."}</Text>
-              {approver && ["pending_approval", "info_requested", "approved"].includes(op.status) && <Button size="xs" variant="default" w="fit-content" loading={cancel.isPending} onClick={() => window.confirm("Cancel this change?") && cancel.mutate()}>Cancel change</Button>}
-            </Stack>
-          )}
+        <Section title="6. Approval history">
+          <Stack gap="xs">
+            {(op.events ?? []).filter((e) => ["proposed", "approved", "reject", "request_info", "cancel", "material_change", "approval_expired"].includes(e.step)).map((e, i) => (
+              <Text key={i} size="sm"><b>{e.step.replace(/_/g, " ")}</b> · {fmtDateTime(e.at)}{e.detail ? ` · ${e.detail}` : ""}</Text>
+            ))}
+            {op.approval_expires_at && op.status === "approved" && <Text size="xs" c="dimmed">Approval valid until {fmtDateTime(op.approval_expires_at)}.</Text>}
+            {["pending_approval", "info_requested"].includes(op.status) && op.can_approve ? <ApprovePanel op={op} onDone={refresh} /> : (
+              <>
+                {!op.approved_by && !op.decided_by && <Text size="sm" c="dimmed">{approver ? "You proposed this change or it is not awaiting approval." : "Only owners, administrators and security leads approve changes."}</Text>}
+                {approver && ["pending_approval", "info_requested", "approved"].includes(op.status) && <Button size="xs" variant="default" w="fit-content" loading={cancel.isPending} onClick={() => window.confirm("Cancel this change?") && cancel.mutate()}>Cancel change</Button>}
+              </>
+            )}
+          </Stack>
         </Section>
-        <Section title="9. Progress" description="Only steps that actually happened are shown.">
+        <Section title="7. Execution progress" description="Only steps that actually happened are shown.">
           {op.events?.length ? (
             <Timeline bulletSize={14} lineWidth={2} active={op.events.length}>
               {op.events.map((e, i) => (
@@ -261,16 +289,34 @@ export function RemediationOperationPage() {
             </Timeline>
           ) : <Text size="sm" c="dimmed">Nothing has happened yet.</Text>}
         </Section>
-        <Section title="10. Verification and rollback" actions={approver && op.can_roll_back ? (
-          <Button size="xs" color="threat" variant="light" leftSection={<IconRotate2 size={14} />} loading={rollback.isPending} onClick={() => window.confirm(`Roll back ${op.reference} on ${op.website?.hostname}? The previous state is restored and checked file by file.`) && rollback.mutate()}>Roll back</Button>
-        ) : undefined}>
+        <Section title="8. Affected files and components">
+          <KeyValue items={[
+            ["Component", op.component.name ?? op.component.slug ?? op.component.folder ?? "—"],
+            ["Versions", op.target_version ? `${op.from_version ?? "?"} → ${op.target_version}` : op.from_version ?? "—"],
+            ["Files", p?.files.length ? <Text key="f" size="xs" className="cw-mono">{p.files.slice(0, 20).join(", ")}{p.files.length > 20 ? ` … (${p.files.length})` : ""}</Text> : "—"],
+            ["Previous copy", op.after?.previous_location ?? "—"],
+            ["Site files kept", op.after?.preserved?.length ? op.after.preserved.join(", ") : "—"],
+            ["Not carried over", op.after?.not_carried_over?.length ? op.after.not_carried_over.join(", ") : "—"],
+          ]} />
+        </Section>
+        <Section title="9. Verification results">
           <Stack gap="xs">
             {op.verification?.checks?.length ? op.verification.checks.map((c) => (
               <Group key={c.label} gap="xs"><Badge size="sm" variant="light" color={c.ok ? "secure" : "threat"}>{c.ok ? "pass" : "fail"}</Badge><Text size="sm"><b>{c.label}:</b> {c.detail}</Text></Group>
             )) : <Text size="sm" c="dimmed">Verified after the next scan once the change is made.</Text>}
+          </Stack>
+        </Section>
+        <Section title="10. Rollback information" actions={approver && op.can_roll_back ? (
+          <Button size="xs" color="threat" variant="light" leftSection={<IconRotate2 size={14} />} loading={rollback.isPending} onClick={() => window.confirm(`Roll back ${op.reference} on ${op.website?.hostname}? The previous state is restored and checked file by file.`) && rollback.mutate()}>Roll back</Button>
+        ) : undefined}>
+          <Stack gap="xs">
+            <List size="sm" spacing={2}>{p?.rollback_plan.map((r) => <List.Item key={r}>{r}</List.Item>)}</List>
             {op.rollback?.detail && <Alert color="secure" variant="light" icon={<IconShieldCheck size={18} />}>{op.rollback.detail}</Alert>}
+            {op.rollback?.post_checks?.map((c) => (
+              <Group key={c.label} gap="xs"><Badge size="sm" variant="light" color={c.ok ? "secure" : "threat"}>{c.ok ? "pass" : "fail"}</Badge><Text size="sm"><b>After rollback, {c.label.toLowerCase()}:</b> {c.detail}</Text></Group>
+            ))}
             {op.rollback?.recovery_steps && (
-              <Alert color="threat" title="Rollback failed: recovery steps">
+              <Alert color="threat" title="Recovery steps">
                 <List size="sm">{op.rollback.recovery_steps.map((s) => <List.Item key={s}>{s}</List.Item>)}</List>
               </Alert>
             )}

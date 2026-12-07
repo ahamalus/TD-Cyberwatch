@@ -51,6 +51,7 @@ import {
 
 // Portal pages are loaded on first use, so the sign-in and landing pages stay small.
 const Admin = lazyModule<typeof import("./pages/admin/Admin")>(() => import("./pages/admin/Admin"));
+const { RemediationHistoryPage } = lazyModule<typeof import("./pages/ops/RemediationOperations")>(() => import("./pages/ops/RemediationOperations"));
 const Ops = lazyModule<typeof import("./pages/ops/Ops")>(() => import("./pages/ops/Ops"));
 const { BillingPage, ReportsPage, SupportPage, TicketPage } = lazyModule<typeof import("./pages/app/Commerce")>(() => import("./pages/app/Commerce"));
 const { FilesPage, MonitoringPage } = lazyModule<typeof import("./pages/app/Files")>(() => import("./pages/app/Files"));
@@ -181,6 +182,7 @@ export function adminNavGroups(can: (perm: string) => boolean): NavGroup[] {
         { label: "Managed Services", to: "/admin/grants", icon: IconHeadset, visible: can("grants:request") || can("grants:issue") },
         { label: "Analytics", to: "/admin/analytics", icon: IconChartBar, visible: can("platform:overview") },
         { label: "Audit and Compliance", to: "/admin/audit", icon: IconClipboardList, visible: can("platform:audit:read") },
+        { label: "Remediation history", to: "/admin/remediation-history", icon: IconTool, visible: can("platform:audit:read") || can("ops:service_desk") },
         { label: "Configuration", to: "/admin/config", icon: IconSettings, visible: can("platform:config:manage") },
         { label: "System Health", to: "/admin/health", icon: IconHeartRateMonitor, visible: can("platform:health:read") },
       ],
@@ -336,6 +338,7 @@ export function App() {
         <Route path="grants" element={<Admin.ManagedServicesPage />} />
         <Route path="analytics" element={<Admin.AnalyticsPage />} />
         <Route path="audit" element={<Admin.AuditAdminPage />} />
+        <Route path="remediation-history" element={<RemediationHistoryPage />} />
         <Route path="config" element={<Admin.ConfigurationPage />} />
         {/* Shared operations pages, shown inside the admin portal so the portal does not switch. */}
         <Route path="incidents" element={<Ops.OpsIncidentsPage />} />

@@ -10,7 +10,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../../api/client";
 import { fmtRelative } from "../../components/format";
-import { DataTable, EmptyState, Section } from "../../components/ui";
+import { DataTable, EmptyState, PageHeader, Section } from "../../components/ui";
 import { type Backup, type Operation, OpStatus, RiskBadge } from "../app/Remediation";
 
 const onError = (e: unknown) => notifications.show({ color: "threat", title: "Action failed", message: errorMessage(e) });
@@ -103,9 +103,20 @@ export function OperationsCentreTable() {
           { key: "site", header: "Website", render: (r) => <Box><Text size="sm">{r.website?.hostname}</Text><Text size="xs" c="dimmed">{r.organisation}</Text></Box> },
           { key: "req", header: "Request", render: (r) => r.ticket_id ? <Anchor component={Link} to={`/ops/service-desk/${r.ticket_id}`} size="sm">Open</Anchor> : "—", visibleFrom: "sm" },
           { key: "status", header: "Status", render: (r) => <OpStatus op={r} /> },
+          { key: "who", header: "Proposed / approved", render: (r) => <Text size="sm">{r.requested_by ?? "—"} / {r.approved_by ?? "—"}</Text>, visibleFrom: "lg" },
           { key: "upd", header: "Requested", render: (r) => <Text size="sm">{fmtRelative(r.requested_at)}</Text>, visibleFrom: "md" },
         ]}
       />
     </Section>
+  );
+}
+
+/** Read-only remediation history for auditors (Admin portal): every controlled change and its outcome. */
+export function RemediationHistoryPage() {
+  return (
+    <>
+      <PageHeader title="Remediation history" description="Every controlled change across organisations: who proposed and approved it, what happened, and how it was verified. Read-only." />
+      <OperationsCentreTable />
+    </>
   );
 }

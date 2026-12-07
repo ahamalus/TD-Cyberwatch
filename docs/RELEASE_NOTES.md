@@ -4,6 +4,33 @@ How to update: `sudo bash /opt/cyberwatch/deploy/scripts/update.sh` (backup, pul
 see DEPLOYMENT.md section 6). Roll back with `--rollback` (refused across database migrations: restore the backup
 taken by the update instead).
 
+## Controlled remediation: completion pass - 2026-12-07
+
+**No database migration, no new settings.** Nothing is changed on any website by this update; every change still
+needs the customer's approval of that exact operation.
+
+- **Notifications:** approvers (owner, admin, security lead) are emailed when a change needs approval, when files
+  are installed but the WordPress database upgrade is pending, when a change fails or a rollback fails, after every
+  verification outcome and when a change is found interrupted (one email per event; idempotent).
+- **Verification:** removed and quarantined files are probed over HTTPS (pinned, no redirects) and must not be
+  reachable; an exposed file turns "Resolved" into "Verification failed". Rollbacks are re-verified after the next
+  scan (version back to the previous one, website responding); a partial rollback lists what was restored.
+- **Interrupted changes:** a change still "executing" or "rolling back" after 30 minutes (worker restart) is marked
+  "Interrupted" with recovery steps by the stale-job sweep; it can be rolled back from its archive.
+- **Archive retention:** encrypted pre-change archives are deleted 90 days after the change completed (nightly
+  retention job); rollback then explains that the archive has expired.
+- **History and audit:** filters by component, severity, administrator, date range and "needs attention" (plus the
+  existing status, website, operation type and risk), applied to the list and the CSV export. Admin portal >
+  **Remediation history**: read-only cross-organisation history for auditors (`platform:audit:read`).
+- **Approval Centre tiles:** pending approvals, approved, in progress, successful, failed, database upgrades
+  pending, rollbacks, websites needing attention. The change page follows the ten review sections (security
+  finding, threat explanation, proposed remediation, compatibility, backup verification, approval history,
+  execution progress, affected files/components, verification results, rollback information).
+- **Rate limits:** approve/reject (30 per 5 minutes per user), propose (30), execute, rollback and backup checks
+  (10 per 5 minutes per user).
+
+Checks after updating: open Respond > Remediation approvals (tiles load); as an auditor, Admin > Remediation history.
+
 ## Controlled Remediation Engine (Phase B) - 2026-12-06
 
 **Database migration 0021** (two new tenant tables with forced row-level security: `backup_verifications`,
